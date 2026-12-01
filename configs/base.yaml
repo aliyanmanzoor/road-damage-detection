@@ -1,0 +1,42 @@
+# ── Shared settings ──────────────────────────────────────────
+seed: 42
+image_size: 640
+
+class_names: ["D00", "D10", "D20", "D40"]
+class_labels:
+  D00: "Longitudinal Crack"
+  D10: "Transverse Crack"
+  D20: "Alligator Crack"
+  D40: "Pothole"
+num_classes: 4
+
+# Paths (relative to project root)
+data_root: "data"
+raw_dir: "data/raw"
+processed_dir: "data/processed"
+
+# Split configuration
+holdout_country: "United_States"
+split_ratios:
+  train: 0.8
+  val: 0.1
+  test: 0.1
+split_seed: 42
+
+# Countries in RDD2022
+countries:
+  - "China_Drone"
+  - "China_MotorBike"
+  - "Czech"
+  - "India"
+  - "Japan"
+  - "Norway"
+  - "United_States"
+
+# Small-subset mode (for quick debugging)
+small_subset: false
+small_subset_size: 200   # images per split when small_subset is true
+
+# Checkpointing
+save_every_epoch: true
+checkpoint_dir: "checkpoints"

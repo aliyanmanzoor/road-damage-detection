@@ -1,0 +1,23 @@
+# ── YOLOv8 (transfer learning) ───────────────────────────────
+model_name: "yolov8"
+pretrained: "yolov8s.pt"
+
+# Training
+epochs: 50
+batch_size: 16
+learning_rate: 0.01
+patience: 10            # early stopping on val mAP
+
+# Augmentation (Ultralytics built-in)
+augment:
+  mosaic: 1.0
+  mixup: 0.1
+  hsv_h: 0.015
+  hsv_s: 0.7
+  hsv_v: 0.4
+  flipud: 0.0
+  fliplr: 0.5
+
+# Checkpoint
+checkpoint_dir: "checkpoints/yolov8"
+resume_from: null

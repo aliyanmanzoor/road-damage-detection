@@ -1,0 +1,27 @@
+# ── Baseline CNN detector (from scratch) ─────────────────────
+model_name: "baseline_cnn"
+pretrained: false
+
+# Architecture
+backbone_channels: [32, 64, 128, 256, 512]
+grid_size: 20          # 640 / 32 = 20
+num_anchors: 3
+anchor_ratios: [0.5, 1.0, 2.0]
+
+# Training
+epochs: 30
+batch_size: 16
+learning_rate: 0.001
+optimizer: "adam"
+weight_decay: 0.0005
+lr_scheduler: "cosine"
+warmup_epochs: 2
+
+# Loss weights
+loss_obj_weight: 1.0
+loss_cls_weight: 1.0
+loss_box_weight: 5.0
+
+# Checkpoint
+checkpoint_dir: "checkpoints/baseline_cnn"
+resume_from: null

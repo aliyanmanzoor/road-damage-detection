@@ -1,0 +1,25 @@
+# ── Faster R-CNN (transfer learning) ─────────────────────────
+model_name: "faster_rcnn"
+pretrained: "fasterrcnn_resnet50_fpn_v2"
+
+# Training
+epochs: 30
+batch_size: 8
+learning_rate: 0.005
+momentum: 0.9
+weight_decay: 0.0005
+optimizer: "sgd"
+
+# LR scheduler
+lr_scheduler: "step"
+lr_step_size: 10
+lr_gamma: 0.1
+warmup_epochs: 1
+
+# NMS
+nms_threshold: 0.5
+score_threshold: 0.05
+
+# Checkpoint
+checkpoint_dir: "checkpoints/faster_rcnn"
+resume_from: null

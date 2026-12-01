@@ -1,0 +1,40 @@
+# Data & weights
+/data/
+/checkpoints/
+*.pt
+*.pth
+*.onnx
+weights/
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+dist/
+build/
+.eggs/
+*.so
+.pytest_cache/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs & results (keep CSVs & plots, ignore large logs)
+runs/
+wandb/
+*.log
+
+# Environment
+.env
+venv/
+.venv/
