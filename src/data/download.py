@@ -1,131 +1,173 @@
-"""Download and extract the RDD2022 dataset.
+"""Download and flatten the RDD2022 dataset from Hugging Face.
 
-The dataset is hosted on the CRDDC 2022 challenge S3 bucket.
+Source: https://huggingface.co/datasets/dronefreak/RDD2022 (CC BY-SA 4.0)
+Original dataset: Arya et al., arXiv:2209.08538.
 
-Expected layout after extraction::
+The Hugging Face repo stores images and YOLO-format labels across
+``data/{images,labels}/{train,valid,test}/shard_NNN/<Country>_*.{jpg,txt}``.
+We ignore the HF repo's splits, download only the requested countries
+(with resume support via ``huggingface_hub``), and flatten each country
+into::
 
-    data/raw/
-    ├── China_Drone/train/{images,annotations/xmls}/
-    ├── China_MotorBike/train/{images,annotations/xmls}/
-    ├── Czech/train/{images,annotations/xmls}/
-    ├── India/train/{images,annotations/xmls}/
-    ├── Japan/train/{images,annotations/xmls}/
-    ├── Norway/train/{images,annotations/xmls}/
-    └── United_States/train/{images,annotations/xmls}/
+    data/raw/<Country>/
+    ├── images/   (*.jpg)
+    └── labels/   (*.txt)
 """
 
 from __future__ import annotations
 
-import zipfile
+import shutil
 from pathlib import Path
 
-from tqdm import tqdm
+from huggingface_hub import snapshot_download
+
+DEFAULT_REPO_ID = "dronefreak/RDD2022"
+DEFAULT_REVISION = "d2be3c74e2bb74c43bb11322411a6d70619b888e"
+
+ALL_COUNTRIES = [
+    "China_Drone",
+    "China_MotorBike",
+    "Czech",
+    "India",
+    "Japan",
+    "Norway",
+    "United_States",
+]
 
 
-COUNTRY_URLS: dict[str, str] = {
-    "China_Drone":     "https://bigdatacup.s3.ap-northeast-1.amazonaws.com/2022/CRDDC2022/RDD2022/Country_Specific_Data_CRDDC2022/RDD2022_China_Drone.zip",
-    "China_MotorBike": "https://bigdatacup.s3.ap-northeast-1.amazonaws.com/2022/CRDDC2022/RDD2022/Country_Specific_Data_CRDDC2022/RDD2022_China_MotorBike.zip",
-    "Czech":           "https://bigdatacup.s3.ap-northeast-1.amazonaws.com/2022/CRDDC2022/RDD2022/Country_Specific_Data_CRDDC2022/RDD2022_Czech.zip",
-    "India":           "https://bigdatacup.s3.ap-northeast-1.amazonaws.com/2022/CRDDC2022/RDD2022/Country_Specific_Data_CRDDC2022/RDD2022_India.zip",
-    "Japan":           "https://bigdatacup.s3.ap-northeast-1.amazonaws.com/2022/CRDDC2022/RDD2022/Country_Specific_Data_CRDDC2022/RDD2022_Japan.zip",
-    "Norway":          "https://bigdatacup.s3.ap-northeast-1.amazonaws.com/2022/CRDDC2022/RDD2022/Country_Specific_Data_CRDDC2022/RDD2022_Norway.zip",
-    "United_States":   "https://bigdatacup.s3.ap-northeast-1.amazonaws.com/2022/CRDDC2022/RDD2022/Country_Specific_Data_CRDDC2022/RDD2022_United_States.zip",
-}
-
-
-def download_file(url: str, dest: Path) -> Path:
-    """Download a file with a progress bar.  Skips if already exists."""
-    import urllib.request
-
-    if dest.exists():
-        print(f"  [skip] {dest.name} already exists")
-        return dest
-
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    print(f"  [download] {url}")
-    print(f"  [dest]     {dest}")
-
-    req = urllib.request.urlopen(url)
-    total = int(req.headers.get("Content-Length", 0))
-    with open(dest, "wb") as f, tqdm(
-        total=total, unit="B", unit_scale=True, desc=dest.name
-    ) as pbar:
-        while True:
-            chunk = req.read(8192)
-            if not chunk:
-                break
-            f.write(chunk)
-            pbar.update(len(chunk))
-    return dest
-
-
-def extract_zip(zip_path: Path, dest_dir: Path) -> None:
-    """Extract a zip archive to dest_dir."""
-    print(f"  [extract] {zip_path.name} -> {dest_dir}")
-    with zipfile.ZipFile(zip_path, "r") as zf:
-        zf.extractall(dest_dir)
+def _country_already_downloaded(raw_dir: Path, country: str) -> bool:
+    img_dir = raw_dir / country / "images"
+    lbl_dir = raw_dir / country / "labels"
+    return (
+        img_dir.exists()
+        and lbl_dir.exists()
+        and any(img_dir.glob("*.jpg"))
+        and any(lbl_dir.glob("*.txt"))
+    )
 
 
 def download_rdd2022(
     raw_dir: str | Path,
     countries: list[str] | None = None,
+    repo_id: str = DEFAULT_REPO_ID,
+    revision: str = DEFAULT_REVISION,
 ) -> Path:
-    """Download and extract RDD2022 for the specified countries."""
+    """Download requested countries from Hugging Face and flatten into raw_dir.
+
+    Args:
+        raw_dir:   Destination root (e.g. ``data/raw``).
+        countries: List of country prefixes to download. None = all 7.
+        repo_id:   Hugging Face dataset repository ID.
+        revision:  Exact git commit SHA to pin for reproducibility.
+
+    Returns:
+        Path to raw_dir.
+    """
     raw_dir = Path(raw_dir)
     raw_dir.mkdir(parents=True, exist_ok=True)
 
     if countries is None:
-        countries = list(COUNTRY_URLS.keys())
+        countries = list(ALL_COUNTRIES)
 
+    missing = []
     for country in countries:
-        print(f"\n{'='*60}")
-        print(f"Processing: {country}")
-        print(f"{'='*60}")
-
-        if country not in COUNTRY_URLS:
+        if country not in ALL_COUNTRIES:
             print(f"  [warn] Unknown country '{country}', skipping")
             continue
+        if _country_already_downloaded(raw_dir, country):
+            print(f"  [skip] {country} already present in {raw_dir / country}")
+        else:
+            missing.append(country)
 
-        expected_dir = raw_dir / country / "train" / "images"
-        if expected_dir.exists() and any(expected_dir.iterdir()):
-            print(f"  [skip] {country} already extracted")
-            continue
+    if not missing:
+        print(f"\nAll requested countries already present at {raw_dir}")
+        return raw_dir
 
-        zip_name = f"RDD2022_{country}.zip"
-        zip_path = raw_dir / zip_name
-        download_file(COUNTRY_URLS[country], zip_path)
-        extract_zip(zip_path, raw_dir)
-        zip_path.unlink()
-        print(f"  [clean] Removed {zip_name}")
+    # Build allow_patterns for only the requested countries (images + labels)
+    allow_patterns: list[str] = []
+    for c in missing:
+        allow_patterns.append(f"data/images/*/*/{c}_*.jpg")
+        allow_patterns.append(f"data/labels/*/*/{c}_*.txt")
 
-    print(f"\n✓ RDD2022 ready at {raw_dir}")
+    tmp_dir = raw_dir / "_hf_download"
+    print(f"\nDownloading {missing} from hf://{repo_id}@{revision[:12]}...")
+    snapshot_download(
+        repo_id=repo_id,
+        repo_type="dataset",
+        revision=revision,
+        local_dir=str(tmp_dir),
+        allow_patterns=allow_patterns,
+    )
+
+    # Flatten shards/splits into data/raw/<Country>/{images,labels}/
+    for country in missing:
+        img_out = raw_dir / country / "images"
+        lbl_out = raw_dir / country / "labels"
+        img_out.mkdir(parents=True, exist_ok=True)
+        lbl_out.mkdir(parents=True, exist_ok=True)
+
+        moved_imgs = 0
+        for src in (tmp_dir / "data" / "images").rglob(f"{country}_*.jpg"):
+            shutil.move(str(src), str(img_out / src.name))
+            moved_imgs += 1
+
+        moved_lbls = 0
+        for src in (tmp_dir / "data" / "labels").rglob(f"{country}_*.txt"):
+            shutil.move(str(src), str(lbl_out / src.name))
+            moved_lbls += 1
+
+        print(f"  [ready] {country:18s}  images={moved_imgs:,}  labels={moved_lbls:,}")
+
+    # Clean up temporary HF download directory
+    shutil.rmtree(tmp_dir, ignore_errors=True)
+    print(f"\nRDD2022 ready at {raw_dir}")
     return raw_dir
 
 
 def verify_dataset(raw_dir: str | Path, countries: list[str]) -> dict:
-    """Verify the dataset structure and print statistics."""
+    """Verify the downloaded dataset structure and print statistics."""
     raw_dir = Path(raw_dir)
     stats = {}
 
     for country in countries:
-        img_dir = raw_dir / country / "train" / "images"
-        xml_dir = raw_dir / country / "train" / "annotations" / "xmls"
+        # Support both flattened HF YOLO layout and legacy VOC XML layout
+        img_dir = raw_dir / country / "images"
+        lbl_dir = raw_dir / country / "labels"
+        if not img_dir.exists():
+            img_dir = raw_dir / country / "train" / "images"
+            lbl_dir = raw_dir / country / "train" / "annotations" / "xmls"
 
         n_images = len(list(img_dir.glob("*.jpg"))) if img_dir.exists() else 0
-        n_xmls = len(list(xml_dir.glob("*.xml"))) if xml_dir.exists() else 0
+        n_labels = (
+            len(list(lbl_dir.glob("*.txt"))) + len(list(lbl_dir.glob("*.xml")))
+            if lbl_dir.exists()
+            else 0
+        )
 
-        stats[country] = {"images": n_images, "annotations": n_xmls}
-        status = "OK" if n_images > 0 and n_xmls > 0 else "MISSING"
-        print(f"  [{status:7s}] {country:20s}  images={n_images:5d}  annotations={n_xmls:5d}")
+        stats[country] = {"images": n_images, "annotations": n_labels}
+        status = "OK" if n_images > 0 and n_labels > 0 else "MISSING"
+        print(f"  [{status:7s}] {country:20s}  images={n_images:5d}  annotations={n_labels:5d}")
 
     return stats
 
 
 if __name__ == "__main__":
+    import argparse
     import yaml
 
-    with open("configs/base.yaml") as f:
+    parser = argparse.ArgumentParser(description="Download RDD2022 from Hugging Face")
+    parser.add_argument("--config", default="configs/base.yaml")
+    parser.add_argument("--countries", nargs="+", default=None)
+    args = parser.parse_args()
+
+    with open(args.config) as f:
         cfg = yaml.safe_load(f)
 
-    download_rdd2022(cfg["raw_dir"], cfg["countries"])
-    verify_dataset(cfg["raw_dir"], cfg["countries"])
+    countries = args.countries or cfg["countries"]
+    download_rdd2022(
+        cfg["raw_dir"],
+        countries=countries,
+        repo_id=cfg.get("hf_repo_id", DEFAULT_REPO_ID),
+        revision=cfg.get("hf_revision", DEFAULT_REVISION),
+    )
+    verify_dataset(cfg["raw_dir"], countries)

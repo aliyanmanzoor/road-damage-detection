@@ -76,3 +76,27 @@ supporting evidence.
 - **Evidence:** Padilla et al. (2021, Electronics 10(3):279) show that mAP
   varies by up to 2.8 points across six popular evaluation implementations
   on the same predictions.
+
+### 1.6  Dataset source = Hugging Face (`dronefreak/RDD2022`, pinned revision)
+
+- **Decision:** Load RDD2022 from Hugging Face (`dronefreak/RDD2022`,
+  license **CC BY-SA 4.0**, pinned to commit
+  `d2be3c74e2bb74c43bb11322411a6d70619b888e`), ignore its pre-made
+  train/valid/test splits, flatten all labeled images per country, and
+  re-split using our own seed `42` and `United_States` hold-out. Original
+  dataset credit: Arya et al. (`arXiv:2209.08538`).
+- **Why:** The official per-country S3 links return `Access Denied`, and
+  FigShare (`ndownloader/files/38030910`) is gated by an AWS WAF challenge
+  (`202`, `x-amzn-waf-action: challenge`). Hugging Face allows programmatic
+  resumable downloads and per-country filtering (`--countries`) via
+  `huggingface_hub`, so local testing on a laptop avoids pulling all 10.32 GB.
+  Because the official RDD2022 test labels are not public, our `test` split is
+  our own 10% hold-out from the labeled training countries.
+- **Rejected:** Manual browser download from FigShare or using the HF repo's
+  built-in random 70/15/15 split (which mixes `United_States` into training).
+- **Evidence:** HF API inspection confirmed exact 1:1 image counts with the
+  official RDD2022 training release (`38,385` images across all 7 subsets),
+  and visual inspection of 3 sample images (`docs/sample_checks/`) verified
+  `0=D00, 1=D10, 2=D20, 3=D40` box coordinates. Note: A random split can
+  score a little too well, because neighbouring road photos look alike. The
+  unseen-country test (United_States) is the honest check.

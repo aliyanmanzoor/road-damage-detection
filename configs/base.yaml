@@ -10,6 +10,10 @@ class_labels:
   D40: "Pothole"
 num_classes: 4
 
+# Dataset source (Hugging Face copy of RDD2022)
+hf_repo_id: "dronefreak/RDD2022"
+hf_revision: "d2be3c74e2bb74c43bb11322411a6d70619b888e"
+
 # Paths (relative to project root)
 data_root: "data"
 raw_dir: "data/raw"

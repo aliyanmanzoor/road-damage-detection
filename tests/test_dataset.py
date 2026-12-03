@@ -11,6 +11,7 @@ import numpy as np
 from src.data.clean import clean_and_resize_split, letterbox_resize, rescale_boxes
 from src.data.dataset_voc import RoadDamageDataset
 from src.data.parse_voc import parse_all_countries
+from src.data.parse_yolo_raw import parse_all_countries_yolo
 from src.data.prepare_yolo import prepare_yolo_dataset
 from src.data.split import split_annotations
 
@@ -131,3 +132,31 @@ def test_letterbox_and_rescale() -> None:
     assert len(rescaled) == 1
     assert rescaled[0]["xmax"] > rescaled[0]["xmin"]
     assert rescaled[0]["ymax"] > rescaled[0]["ymin"]
+
+
+def test_parse_yolo_raw_and_country_filter(tmp_path: Path) -> None:
+    raw_dir = tmp_path / "raw"
+    for country, n in [("Czech", 4), ("United_States", 3)]:
+        img_dir = raw_dir / country / "images"
+        lbl_dir = raw_dir / country / "labels"
+        img_dir.mkdir(parents=True, exist_ok=True)
+        lbl_dir.mkdir(parents=True, exist_ok=True)
+        for i in range(n):
+            stem = f"{country}_{i:06d}"
+            img = np.zeros((600, 600, 3), dtype=np.uint8)
+            cv2.imwrite(str(img_dir / f"{stem}.jpg"), img)
+            # class 3 = D40 (pothole)
+            (lbl_dir / f"{stem}.txt").write_text(
+                "3 0.500000 0.500000 0.200000 0.100000\n", encoding="utf-8"
+            )
+
+    anns = parse_all_countries_yolo(raw_dir, ["Czech", "United_States"])
+    assert len(anns) == 7
+    assert anns[0]["boxes"][0]["label"] == "D40"
+    assert anns[0]["width"] == 600 and anns[0]["height"] == 600
+
+    splits = split_annotations(
+        anns, holdout_country="United_States", seed=42
+    )
+    assert len(splits["test_unseen"]) == 3
+    assert len(splits["train"]) + len(splits["val"]) + len(splits["test"]) == 4

@@ -4,6 +4,15 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Stage 1.1 — Hugging Face Data Source & Country Filtering (2026-12-03)
+
+#### Changed
+- Replaced dead S3 per-country URLs in `src/data/download.py` with Hugging Face `dronefreak/RDD2022` (pinned to commit `d2be3c74e2bb74c43bb11322411a6d70619b888e`, CC BY-SA 4.0) via `huggingface_hub`
+- Added `huggingface_hub>=0.20.0` to `requirements.txt` and pinned `hf_repo_id` / `hf_revision` in `configs/base.yaml`
+- Added `--countries` CLI option to `scripts/prepare_data.py` and `src/data/download.py` for selective country downloads
+- Added `src/data/parse_yolo_raw.py` to parse flattened HF YOLO labels while keeping `parse_voc.py` for VOC XML compatibility
+- Saved 3 visual box-check images to `docs/sample_checks/` and updated `README.md` and `docs/DECISIONS.md`
+
 ### Stage 1 — Scaffolding & Data Pipeline (2026-11-30)
 
 #### Added

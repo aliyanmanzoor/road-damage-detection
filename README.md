@@ -29,11 +29,11 @@ cd road-damage-detection
 # 2. Install dependencies
 pip install -r requirements.txt
 
-# 3. Prepare data (downloads ~8 GB)
+# 3. Prepare data (full dataset on Colab/Kaggle — ~10.3 GB)
 python scripts/prepare_data.py
 
-# 4. Quick test with small subset
-python scripts/prepare_data.py --small-subset
+# 4. Or download only specific countries + small subset for local laptop testing
+python scripts/prepare_data.py --countries Czech United_States --small-subset
 ```
 
 ## Repository Structure
@@ -56,12 +56,15 @@ road-damage-detection/
 
 ## Dataset
 
-[RDD2022](https://github.com/sekilab/RoadDamageDetector) — ~47,000 road
-images from Japan, India, Czech Republic, Norway, United States, and China.
+**Original paper:** Arya et al., *RDD2022: A multi-national image dataset for automatic Road Damage Detection* ([arXiv:2209.08538](https://arxiv.org/abs/2209.08538)), [official repo](https://github.com/sekilab/RoadDamageDetector).
 
-- **Training countries:** Japan, India, Czech, Norway, China (Drone + MotorBike)
-- **Held-out country:** United States (unseen-roads generalization test)
-- **Split:** 80/10/10 train/val/test within each training country (seed 42)
+Data is loaded from the Hugging Face copy ([`dronefreak/RDD2022`](https://huggingface.co/datasets/dronefreak/RDD2022), license **CC BY-SA 4.0**), pinned to exact commit **`d2be3c74e2bb74c43bb11322411a6d70619b888e`** for full reproducibility across machines.
+
+- **Publicly labeled images:** `38,385` images across 6 countries (`Japan`, `India`, `Czech`, `Norway`, `United_States`, `China_Drone`, `China_MotorBike`).
+- **Why our own test split:** The official RDD2022 challenge test set (~9,035 images) has no public labels, so we ignore the HF repo's splits, flatten all labeled images, and create our own reproducible split (seed `42`):
+  - **Training countries:** Japan, India, Czech, Norway, China (Drone + MotorBike) — split `80/10/10` train/val/test per country.
+  - **Held-out country:** `United_States` (4,805 images) — kept completely separate as the unseen-roads generalization test.
+- **Visual sanity checks:** Sample ground-truth box checks are saved in [`docs/sample_checks/`](docs/sample_checks/).
 
 ## Model Weights
 

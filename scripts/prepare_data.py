@@ -3,17 +3,14 @@
 
 Usage::
 
-    # Full dataset
+    # Full dataset (e.g. on Google Colab / Kaggle)
     python scripts/prepare_data.py
 
-    # Small subset for quick testing
-    python scripts/prepare_data.py --small-subset
+    # Specific countries only (e.g. local laptop testing)
+    python scripts/prepare_data.py --countries Czech United_States --small-subset
 
     # Skip download (data already in data/raw/)
     python scripts/prepare_data.py --skip-download
-
-    # Specific config
-    python scripts/prepare_data.py --config configs/base.yaml
 """
 
 from __future__ import annotations
@@ -27,12 +24,23 @@ sys.path.insert(0, str(PROJECT_ROOT))
 
 import yaml
 
-from src.data.download import download_rdd2022, verify_dataset
+from src.data.download import DEFAULT_REPO_ID, DEFAULT_REVISION, download_rdd2022, verify_dataset
 from src.data.parse_voc import parse_all_countries
+from src.data.parse_yolo_raw import parse_all_countries_yolo
 from src.data.split import split_annotations, save_splits
 from src.data.clean import clean_and_resize_split
 from src.data.prepare_yolo import prepare_yolo_dataset
 from src.utils.seed import seed_everything
+
+
+def _detect_raw_format(raw_dir: Path, countries: list[str]) -> str:
+    """Detect whether raw_dir uses flattened YOLO labels or VOC XMLs."""
+    for country in countries:
+        if (raw_dir / country / "labels").exists():
+            return "yolo_raw"
+        if (raw_dir / country / "train" / "annotations" / "xmls").exists():
+            return "voc"
+    return "yolo_raw"
 
 
 def main() -> None:
@@ -40,6 +48,10 @@ def main() -> None:
     parser.add_argument(
         "--config", type=str, default="configs/base.yaml",
         help="Path to base config YAML",
+    )
+    parser.add_argument(
+        "--countries", nargs="+", default=None,
+        help="Subset of countries to download and process (default: all in config)",
     )
     parser.add_argument(
         "--small-subset", action="store_true",
@@ -62,7 +74,7 @@ def main() -> None:
 
     raw_dir = PROJECT_ROOT / cfg["raw_dir"]
     processed_dir = PROJECT_ROOT / cfg["processed_dir"]
-    countries = cfg["countries"]
+    countries = args.countries if args.countries is not None else cfg["countries"]
     holdout = cfg["holdout_country"]
     image_size = cfg["image_size"]
 
@@ -70,22 +82,32 @@ def main() -> None:
     small_size = cfg.get("small_subset_size", 200)
 
     print("\n" + "=" * 60)
-    print("STEP 1: Download RDD2022")
+    print("STEP 1: Download RDD2022 (Hugging Face)")
     print("=" * 60)
 
     if args.skip_download:
         print("[skip] Download skipped (--skip-download)")
     else:
-        download_rdd2022(raw_dir, countries)
+        download_rdd2022(
+            raw_dir,
+            countries=countries,
+            repo_id=cfg.get("hf_repo_id", DEFAULT_REPO_ID),
+            revision=cfg.get("hf_revision", DEFAULT_REVISION),
+        )
 
     print("\nVerifying dataset...")
     verify_dataset(raw_dir, countries)
 
     print("\n" + "=" * 60)
-    print("STEP 2: Parse VOC XML annotations")
+    print("STEP 2: Parse annotations")
     print("=" * 60)
 
-    all_annotations = parse_all_countries(raw_dir, countries)
+    fmt = _detect_raw_format(raw_dir, countries)
+    print(f"Detected raw annotation format: {fmt}")
+    if fmt == "voc":
+        all_annotations = parse_all_countries(raw_dir, countries)
+    else:
+        all_annotations = parse_all_countries_yolo(raw_dir, countries)
 
     print("\n" + "=" * 60)
     print("STEP 3: Split into train/val/test + unseen")
