@@ -160,6 +160,27 @@ supporting evidence.
   predicted boxes (`0.0000` recall) to `25.81%` `D00` recall and `28.57%`
   `D10` recall in 15 CPU epochs.
 
+## Stage 4 — YOLOv8s (Transfer Learning)
+
+### 4.1  YOLOv8s wrapper & unified `evaluator.py` adapter
+
+- **Decision:** Fine-tune Ultralytics `yolov8s.pt` (`50` epochs, `patience=10`,
+  `imgsz=640`, `save_period=1`, seed `42`) via `src/models/yolov8.py` on our
+  own `data/processed/yolo/data.yaml` (`India` held out), and convert
+  Ultralytics `Results` (`0..3` class IDs) to `1..4` via
+  `yolo_results_to_evaluator_format()` so `src/engine/evaluator.py` scores
+  YOLOv8 identically to the Baseline CNN. Both Colab notebooks (`02` and `03`)
+  mount Google Drive and symlink/sync `checkpoints/` and `results/metrics/`.
+- **Why:** Keeps the comparison fair (same 640×640 images, same split, same
+  evaluator) and protects multi-hour Colab GPU runs from session disconnects.
+- **Rejected:** Using Ultralytics' built-in `val()` metrics (different AP
+  interpolation/matching than `evaluator.py`) or training `yolov8m/l` (slower
+  on Colab T4).
+- **Evidence:** `tests/test_yolov8.py` verifies `0..3 -> 1..4` mapping and
+  `evaluator.py` compatibility; 1-epoch CPU smoke test (`Czech` + `United_States`
+  small subset) completed cleanly (`FPS=1.9` on CPU) and wrote
+  `results/metrics/yolov8_metrics.csv`.
+
 ---
 
 # Project facts (for the report, slides and viva)
@@ -229,3 +250,7 @@ Items marked (verify) must be checked against the RDD2022 paper before the final
 - Local 1-epoch smoke test (`Czech` + `United_States`, `--small-subset`, `200` train / `50` val / `50` test on CPU): `train_loss=8.5416`, `val_loss=3.8872`, `FPS=1.5` (CPU). (Initial `mAP@0.5 = mAP@0.5:0.95 = 0.0074` was caused by the `compute_ap` sentinel bug fixed in Decision 3.2; true TP=0 mAP is `0.0000`.) `test_unseen` (`India`) skipped locally (`0` images downloaded).
 - Local 20-image (`54` boxes) 15-epoch overfit test on CPU (with hard-negative mining): `avg_loss` dropped from `21.3259` (Epoch 1) to `2.8296` (Epoch 15); `evaluator.py` on those 20 images gave `mAP@0.5=0.0020`, `mAP@0.5:0.95=0.0004`, `D00 recall=25.81%`, `D10 recall=28.57%` (with 100 pred boxes/image after 75 CPU steps; see `docs/sample_checks/overfit_check_*.jpg`).
 - Full 30-epoch training on all 6 training countries and `India` `test_unseen` evaluation to be run on Google Colab GPU via `notebooks/02_train_baseline.ipynb`.
+
+### Stage 4 — YOLOv8s (local CPU smoke test; full 50-epoch Colab run pending)
+- Local 1-epoch smoke test (`Czech` + `United_States`, `--small-subset`, `device=cpu`): `yolov8s.pt` (`11,127,132` params) trained 1 epoch, saved `last.pt` & `best.pt`, and scored via `evaluator.py` on `test` (`50` images): `mAP@0.5=0.0000`, `mAP@0.5:0.95=0.0000`, `FPS=1.9` (CPU). `test_unseen` (`India`) skipped locally (`0` images).
+- Full 50-epoch training (`patience=10`) on all 6 training countries and `India` `test_unseen` evaluation to be run on Google Colab GPU via `notebooks/03_train_yolov8.ipynb`.

@@ -4,6 +4,15 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Stage 4 — YOLOv8s Transfer Learning (2026-12-04)
+
+#### Added
+- `src/models/yolov8.py`: Ultralytics `yolov8s.pt` training/resume wrapper (`save_period=1`), `yolo_results_to_evaluator_format()` (`0..3 -> 1..4`), and `evaluate_yolov8()` scoring via `src/engine/evaluator.py`
+- `scripts/train.py`: Added `--model yolov8` support with `--small-subset`, `--resume`, and `--eval-only`
+- `notebooks/03_train_yolov8.ipynb`: Colab-ready YOLOv8s notebook with Google Drive checkpoint/results persistence
+- `notebooks/02_train_baseline.ipynb`: Updated with Google Drive mount & `checkpoints/` / `results/metrics/` persistence
+- `tests/test_yolov8.py`: Unit test for YOLO-to-evaluator prediction conversion
+
 ### Stage 3.1 — Evaluator AP Fix & Baseline Objectness Loss Fix (2026-12-04)
 
 #### Fixed

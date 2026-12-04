@@ -40,6 +40,7 @@ from src.engine.trainer import (
     train_detector,
 )
 from src.models.baseline_cnn import BaselineCNNDetector, BaselineDetectionLoss
+from src.models.yolov8 import evaluate_yolov8, find_yolo_best_checkpoint, train_yolov8
 from src.utils.seed import seed_everything
 
 
@@ -61,7 +62,7 @@ def _load_split_dataset(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Train & evaluate detector")
-    parser.add_argument("--model", choices=["baseline"], required=True)
+    parser.add_argument("--model", choices=["baseline", "yolov8"], required=True)
     parser.add_argument("--base-config", default="configs/base.yaml")
     parser.add_argument("--model-config", default=None)
     parser.add_argument("--epochs", type=int, default=None)
@@ -77,6 +78,7 @@ def main() -> None:
 
     model_cfg_path = args.model_config or {
         "baseline": "configs/baseline_cnn.yaml",
+        "yolov8": "configs/yolov8.yaml",
     }[args.model]
     with open(PROJECT_ROOT / model_cfg_path, encoding="utf-8") as f:
         model_cfg = yaml.safe_load(f)
@@ -94,6 +96,66 @@ def main() -> None:
     processed_dir = PROJECT_ROOT / base_cfg["processed_dir"]
     image_size = base_cfg["image_size"]
     small_limit = base_cfg.get("small_subset_size", 200) if args.small_subset else None
+
+    if args.model == "yolov8":
+        data_yaml = processed_dir / "yolo" / "data.yaml"
+        if not args.eval_only:
+            if not data_yaml.exists():
+                raise FileNotFoundError(
+                    f"YOLO data.yaml not found at {data_yaml}. Run scripts/prepare_data.py first."
+                )
+            weights_path = train_yolov8(
+                data_yaml=data_yaml,
+                model_cfg=model_cfg,
+                base_cfg=base_cfg,
+                device=device,
+                resume=args.resume,
+            )
+        else:
+            weights_path = find_yolo_best_checkpoint(PROJECT_ROOT / model_cfg["checkpoint_dir"])
+            if weights_path is None:
+                raise FileNotFoundError("No trained YOLOv8 checkpoint found for --eval-only.")
+
+        metrics_rows = []
+        for split_label in ["test", "test_unseen"]:
+            split_json = processed_dir / f"{split_label}.json"
+            if not split_json.exists():
+                print(f"[warn] Split '{split_label}' missing — skipping evaluation.")
+                continue
+            with open(split_json, encoding="utf-8") as f:
+                anns = json.load(f)
+            if not anns:
+                print(f"[warn] Split '{split_label}' is empty — skipping evaluation.")
+                continue
+            if small_limit is not None:
+                # Evaluate on small subset matching test split size
+                eval_json = processed_dir / f"_tmp_{split_label}.json"
+                eval_json.write_text(json.dumps(anns[: small_limit // 4]), encoding="utf-8")
+                target_json = eval_json
+            else:
+                target_json = split_json
+
+            print(f"\n=== Evaluating YOLOv8 on {split_label} via evaluator.py ===")
+            m = evaluate_yolov8(
+                weights_path=weights_path,
+                split_json=target_json,
+                class_names=base_cfg["class_names"],
+                conf_threshold=model_cfg.get("conf_threshold", 0.25),
+                nms_threshold=model_cfg.get("nms_threshold", 0.45),
+                image_size=image_size,
+                device=device,
+            )
+            if small_limit is not None and (processed_dir / f"_tmp_{split_label}.json").exists():
+                (processed_dir / f"_tmp_{split_label}.json").unlink()
+            print(m)
+            metrics_rows.append({"model": model_cfg["model_name"], "split": split_label, **m.summary_dict()})
+
+        if metrics_rows:
+            out_csv = PROJECT_ROOT / "results" / "metrics" / f"{model_cfg['model_name']}_metrics.csv"
+            out_csv.parent.mkdir(parents=True, exist_ok=True)
+            pd.DataFrame(metrics_rows).to_csv(out_csv, index=False)
+            print(f"\nSaved evaluation metrics to {out_csv}")
+        return
 
     train_ds = _load_split_dataset(processed_dir / "train.json", get_train_transforms(image_size), limit=small_limit)
     val_ds = _load_split_dataset(processed_dir / "val.json", get_val_transforms(image_size), limit=(small_limit // 4 if small_limit else None))

@@ -18,6 +18,11 @@ augment:
   flipud: 0.0
   fliplr: 0.5
 
+# Inference / NMS
+conf_threshold: 0.25
+nms_threshold: 0.45
+
 # Checkpoint
+save_period: 1
 checkpoint_dir: "checkpoints/yolov8"
 resume_from: null
