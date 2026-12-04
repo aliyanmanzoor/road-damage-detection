@@ -1,0 +1,6 @@
+,w_norm,w_norm,w_norm,h_norm,h_norm,h_norm,area_norm,area_norm,area_norm,aspect_ratio,aspect_ratio,aspect_ratio
+,mean,median,std,mean,median,std,mean,median,std,mean,median,std
+label,,,,,,,,,,,,
+D00,0.1271,0.1033,0.084,0.1844,0.1656,0.0929,0.0272,0.0172,0.0276,0.7616,0.6429,0.4989
+D10,0.2859,0.2438,0.1618,0.056,0.0453,0.0333,0.0185,0.0113,0.0203,5.7013,5.1111,2.9892
+D20,0.3046,0.2562,0.1838,0.24,0.2297,0.1025,0.0844,0.0575,0.0776,1.3461,1.186,0.7186

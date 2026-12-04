@@ -101,6 +101,22 @@ supporting evidence.
   score a little too well, because neighbouring road photos look alike. The
   unseen-country test (United_States) is the honest check.
 
+## Stage 2 — Exploratory Data Analysis
+
+### 2.1  Auto-detect available countries in `01_data_exploration.ipynb`
+
+- **Decision:** The EDA notebook (`notebooks/01_data_exploration.ipynb`)
+  auto-detects whichever countries exist in `data/raw/` and saves all
+  tables (`results/metrics/eda_*.csv`) and charts
+  (`results/plots/eda_*.png`) dynamically.
+- **Why:** Allows the exact same notebook to run locally on `Czech` +
+  `United_States` (laptop with 18 GB free) and on all 7 subsets on Google
+  Colab without code edits.
+- **Rejected:** Hardcoding all 7 country names, which crashes on partial
+  local downloads.
+- **Evidence:** Executed end-to-end on local `Czech` + `United_States`
+  (`7,634` images, `11,885` boxes) producing 5 CSVs and 4 PNGs.
+
 ---
 
 # Project facts (for the report, slides and viva)
@@ -144,3 +160,9 @@ Items marked (verify) must be checked against the RDD2022 paper before the final
 
 ## 7. Results
 (To be filled in after training. Append numbers here after each stage.)
+
+### Stage 2 EDA numbers (observed on local `Czech` + `United_States`; re-run on Colab for all 7 subsets)
+- `Czech`: `2,829` images (`600x600`), `1,012` damaged, `1,817` background (`64.23%`), `1,548` boxes (`D00=988`, `D10=399`, `D20=161`, `D40=0`), `1.53` boxes/damaged image.
+- `United_States`: `4,805` images (`640x640`), `4,544` damaged, `261` background (`5.43%`), `10,337` boxes (`D00=6,415`, `D10=3,134`, `D20=788`, `D40=0`), `2.27` boxes/damaged image.
+- Combined (`Czech` + `United_States`): `7,634` images, `11,885` boxes (`D00=7,403` [62.29%], `D10=3,533` [29.73%], `D20=949` [7.98%], `D40=0` [0.00%]).
+- Key finding: `D40` (pothole) has `0` boxes in both `Czech` and `United_States`, so `test_unseen` (`United_States`) cannot score `D40`; pothole performance will be measured on our `test` split (from `Japan`, `India`, `Norway`, `China`) and our Rawalpindi/Islamabad test photos.

@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Stage 2 — Exploratory Data Analysis (2026-12-04)
+
+#### Added
+- `notebooks/01_data_exploration.ipynb`: Colab-compatible EDA notebook that auto-detects countries in `data/raw/` and computes image counts, background counts/percentages, per-class and per-country box counts, image resolutions, box-size histograms, sample ground-truth grids, and 5 plain-English findings
+- Executed EDA outputs saved to `results/metrics/eda_*.csv` (5 tables) and `results/plots/eda_*.png` (4 charts)
+- Stage 2 decisions and observed EDA numbers appended to `docs/DECISIONS_AND_FACTS.md`
+
 ### Stage 1.1 — Hugging Face Data Source & Country Filtering (2026-12-03)
 
 #### Changed
