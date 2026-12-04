@@ -85,10 +85,9 @@ All three models are scored by the **same unified evaluator**
 the final comparison.  Metrics: per-class P / R / F1, mAP@0.5, mAP@0.5:0.95,
 and inference FPS.
 
-## Design Decisions
+## Design Decisions & Project Facts
 
-See [docs/DECISIONS.md](docs/DECISIONS.md) for a running log of every design
-choice, with rationale and evidence.
+See [docs/DECISIONS_AND_FACTS.md](docs/DECISIONS_AND_FACTS.md) for a running log of every design choice, rationale, evidence, and verified project facts.
 
 ## License
 

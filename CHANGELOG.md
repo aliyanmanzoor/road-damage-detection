@@ -11,7 +11,7 @@ All notable changes to this project will be documented in this file.
 - Added `huggingface_hub>=0.20.0` to `requirements.txt` and pinned `hf_repo_id` / `hf_revision` in `configs/base.yaml`
 - Added `--countries` CLI option to `scripts/prepare_data.py` and `src/data/download.py` for selective country downloads
 - Added `src/data/parse_yolo_raw.py` to parse flattened HF YOLO labels while keeping `parse_voc.py` for VOC XML compatibility
-- Saved 3 visual box-check images to `docs/sample_checks/` and updated `README.md` and `docs/DECISIONS.md`
+- Saved 3 visual box-check images to `docs/sample_checks/` and updated `README.md` and `docs/DECISIONS_AND_FACTS.md`
 
 ### Stage 1 — Scaffolding & Data Pipeline (2026-11-30)
 
@@ -31,7 +31,7 @@ All notable changes to this project will be documented in this file.
 - Visualization helpers (`src/utils/vis.py`)
 - CSV logger (`src/utils/logger.py`)
 - Seed-everything utility (`src/utils/seed.py`)
-- Design decisions log (`docs/DECISIONS.md`)
+- Design decisions log (`docs/DECISIONS_AND_FACTS.md`)
 - `README.md` with setup instructions and weight-link table
 - `.gitignore` for data, weights, and IDE files
 - `requirements.txt` with pinned dependencies

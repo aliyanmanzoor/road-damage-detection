@@ -8,6 +8,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from src.data.augment import get_train_transforms, get_val_transforms
 from src.data.clean import clean_and_resize_split, letterbox_resize, rescale_boxes
 from src.data.dataset_voc import RoadDamageDataset
 from src.data.parse_voc import parse_all_countries
@@ -160,3 +161,44 @@ def test_parse_yolo_raw_and_country_filter(tmp_path: Path) -> None:
     )
     assert len(splits["test_unseen"]) == 3
     assert len(splits["train"]) + len(splits["val"]) + len(splits["test"]) == 4
+
+
+def test_missing_and_empty_label_files_kept_as_background(tmp_path: Path) -> None:
+    """Images with no .txt file or an empty .txt file must be kept as background."""
+    raw_dir = tmp_path / "raw"
+    processed_dir = tmp_path / "processed"
+    img_dir = raw_dir / "United_States" / "images"
+    lbl_dir = raw_dir / "United_States" / "labels"
+    img_dir.mkdir(parents=True, exist_ok=True)
+    lbl_dir.mkdir(parents=True, exist_ok=True)
+
+    # 1. Image with NO label file at all
+    cv2.imwrite(str(img_dir / "United_States_000001.jpg"), np.zeros((600, 600, 3), dtype=np.uint8))
+    # 2. Image with an EMPTY label file
+    cv2.imwrite(str(img_dir / "United_States_000002.jpg"), np.zeros((600, 600, 3), dtype=np.uint8))
+    (lbl_dir / "United_States_000002.txt").write_text("", encoding="utf-8")
+
+    anns = parse_all_countries_yolo(raw_dir, ["United_States"])
+    assert len(anns) == 2
+    assert all(a["boxes"] == [] for a in anns)
+
+    cleaned = clean_and_resize_split(anns, processed_dir, "test_unseen", target_size=640)
+    assert len(cleaned) == 2
+    assert all(c["boxes"] == [] for c in cleaned)
+
+    # Verify RoadDamageDataset with both train & val Albumentations transforms
+    for tf in (get_train_transforms(640), get_val_transforms(640)):
+        ds = RoadDamageDataset(cleaned, transforms=tf)
+        assert len(ds) == 2
+        for i in range(len(ds)):
+            img_t, target = ds[i]
+            assert img_t.shape == (3, 640, 640)
+            assert target["boxes"].shape == (0, 4)
+            assert target["labels"].shape == (0,)
+
+    # Verify YOLO conversion writes empty .txt files for background images
+    (processed_dir / "train.json").write_text(json.dumps(cleaned), encoding="utf-8")
+    prepare_yolo_dataset(processed_dir, tmp_path)
+    yolo_lbls = sorted((processed_dir / "yolo" / "train" / "labels").glob("*.txt"))
+    assert len(yolo_lbls) == 2
+    assert all(p.read_text(encoding="utf-8") == "" for p in yolo_lbls)
