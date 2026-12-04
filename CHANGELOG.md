@@ -4,6 +4,15 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Stage 3 — Baseline CNN Detector (2026-12-04)
+
+#### Added
+- `src/models/baseline_cnn.py`: From-scratch 5-block CNN backbone (`[32, 64, 128, 256, 512]`), single-shot `20x20` anchor grid head, `BaselineDetectionLoss`, and `decode_grid_predictions` + `batched_nms`
+- `src/engine/trainer.py`: Generic `train_detector()` and `evaluate_detector()` loops with per-epoch checkpointing, `--resume` support, CSV logging, and unified `evaluator.py` scoring
+- `scripts/train.py`: CLI training & evaluation script (`--model baseline`, `--small-subset`, `--resume`, `--eval-only`)
+- `notebooks/02_train_baseline.ipynb`: Colab-ready training & evaluation notebook for all 7 subsets
+- `tests/test_baseline.py`: Unit tests for forward pass, loss/backprop, NMS decoding, evaluator compatibility, and checkpoint save/resume
+
 ### Stage 2.1 — Label Integrity Fix & Hold-out Switch to India (2026-12-04)
 
 #### Fixed & Changed

@@ -1,0 +1,2 @@
+epoch,lr,train_loss_total,train_loss_obj,train_loss_box,train_loss_cls,val_loss_total
+1,0.001,8.54156,0.40093,1.32928,1.49422,3.88722

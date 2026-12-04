@@ -1,0 +1,2 @@
+model,split,mAP@0.5,mAP@0.5:0.95,FPS,D00_precision,D00_recall,D00_f1,D00_tp,D00_fp,D00_fn,D10_precision,D10_recall,D10_f1,D10_tp,D10_fp,D10_fn,D20_precision,D20_recall,D20_f1,D20_tp,D20_fp,D20_fn,D40_precision,D40_recall,D40_f1,D40_tp,D40_fp,D40_fn
+baseline_cnn,test,0.007425742574257425,0.007425742574257427,1.4583155959621368,0.0,0.0,0.0,0,1022,50,0.0,0.0,0.0,0,2343,16,0.0,0.0,0.0,0,510,5,0.0,0.0,0.0,0,1125,0

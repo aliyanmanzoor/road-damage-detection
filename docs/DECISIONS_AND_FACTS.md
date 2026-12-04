@@ -119,6 +119,27 @@ supporting evidence.
 - **Evidence:** Executed end-to-end on local `Czech` + `United_States`
   (`7,634` images, `12,427` boxes) producing 5 CSVs and 4 PNGs.
 
+## Stage 3 — Baseline CNN Detector
+
+### 3.1  From-scratch 5-block single-shot grid detector
+
+- **Decision:** Build `BaselineCNNDetector` (`src/models/baseline_cnn.py`)
+  from scratch using 5 convolutional downsampling blocks (`[32, 64, 128, 256,
+  512]` channels, `640 -> 20x20` grid) and a single-shot anchor head (`3`
+  anchors with aspect ratios `[0.5, 1.0, 2.0]`, predicting `(tx, ty, tw, th,
+  obj, cls[4])`), trained with Kaiming initialization (no pretrained weights).
+- **Why:** Provides a genuine from-scratch floor score without region
+  proposals or transfer learning, while sharing the exact same `RoadDamageDataset`,
+  Albumentations pipeline, and `evaluator.py` scorer as the transfer-learning
+  models.
+- **Rejected:** Image-level classifier or pretrained ResNet backbone (would not
+  be a from-scratch detector).
+- **Evidence:** Local 20-image (`54` boxes) overfit test on CPU dropped
+  `avg_loss` monotonically from `14.2049` (Epoch 1) to `1.5202` (Epoch 8);
+  1-epoch small-subset smoke test (`200` train / `50` val / `50` test)
+  completed with `train_loss=8.5416`, `val_loss=3.8872`, and `evaluator.py`
+  scored `mAP@0.5=0.0074` at `1.5` FPS on CPU.
+
 ---
 
 # Project facts (for the report, slides and viva)
@@ -183,3 +204,8 @@ Items marked (verify) must be checked against the RDD2022 paper before the final
 - `United_States`: `4,805` images (`640x640`), `4,781` damaged, `24` background (`0.50%`), `10,879` boxes (`D00=6,750`, `D10=3,295`, `D20=834`, `D40=0`), `2.28` boxes/damaged image.
 - Combined (`Czech` + `United_States`): `7,634` images, `12,427` boxes (`D00=7,738` [62.27%], `D10=3,694` [29.73%], `D20=995` [8.01%], `D40=0` [0.00%]).
 - Key finding: `Czech`, `Norway`, and `United_States` have `0` `D40` (pothole) labels in `dronefreak/RDD2022`; potholes (`10,705` total) exist only in `Japan`, `India`, `China_Drone`, and `China_MotorBike`. Holding out `India` (`1,372` potholes) ensures `test_unseen` tests pothole detection as well as cracks.
+
+### Stage 3 — Baseline CNN (local CPU verification; full 30-epoch Colab run pending)
+- Local 1-epoch smoke test (`Czech` + `United_States`, `--small-subset`, `200` train / `50` val / `50` test on CPU): `train_loss=8.5416`, `val_loss=3.8872`, `mAP@0.5=0.0074`, `mAP@0.5:0.95=0.0074`, `FPS=1.5` (CPU). `test_unseen` (`India`) skipped locally (`0` images downloaded).
+- Local 20-image (`54` boxes) 8-epoch overfit test on CPU: `avg_loss` dropped from `14.2049` (Epoch 1) -> `11.2212` -> `7.5354` -> `3.2385` -> `2.1100` -> `1.9719` -> `1.5634` -> `1.5202` (Epoch 8).
+- Full 30-epoch training on all 6 training countries and `India` `test_unseen` evaluation to be run on Google Colab GPU via `notebooks/02_train_baseline.ipynb`.

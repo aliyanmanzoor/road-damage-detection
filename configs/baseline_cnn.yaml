@@ -22,6 +22,10 @@ loss_obj_weight: 1.0
 loss_cls_weight: 1.0
 loss_box_weight: 5.0
 
+# Inference / NMS
+conf_threshold: 0.25
+nms_threshold: 0.45
+
 # Checkpoint
 checkpoint_dir: "checkpoints/baseline_cnn"
 resume_from: null
