@@ -74,7 +74,7 @@ def compute_iou(box_a: np.ndarray, box_b: np.ndarray) -> float:
 def compute_ap(recalls: np.ndarray, precisions: np.ndarray) -> float:
     """Compute Average Precision using 101-point interpolation (COCO-style)."""
     mrec = np.concatenate(([0.0], recalls, [1.0]))
-    mpre = np.concatenate(([1.0], precisions, [0.0]))
+    mpre = np.concatenate(([0.0], precisions, [0.0]))
 
     for i in range(len(mpre) - 2, -1, -1):
         mpre[i] = max(mpre[i], mpre[i + 1])

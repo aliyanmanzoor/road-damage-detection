@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Stage 3.1 — Evaluator AP Fix & Baseline Objectness Loss Fix (2026-12-04)
+
+#### Fixed
+- Fixed `compute_ap()` in `src/engine/evaluator.py` (`mpre[0] = 0.0` instead of `1.0`) so zero-TP predictions score `0.0` instead of `1/101` per class
+- Added shifted-IoU (`~0.6–0.7`) and duplicate/wrong-class unit tests in `tests/test_evaluator.py`
+- Updated `BaselineDetectionLoss` in `src/models/baseline_cnn.py` to separate positive/negative objectness means and apply top-k hard-negative mining
+- Saved 3 side-by-side overfit GT vs. prediction checks in `docs/sample_checks/overfit_check_*.jpg`
+
 ### Stage 3 — Baseline CNN Detector (2026-12-04)
 
 #### Added

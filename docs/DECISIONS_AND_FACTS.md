@@ -135,10 +135,30 @@ supporting evidence.
 - **Rejected:** Image-level classifier or pretrained ResNet backbone (would not
   be a from-scratch detector).
 - **Evidence:** Local 20-image (`54` boxes) overfit test on CPU dropped
-  `avg_loss` monotonically from `14.2049` (Epoch 1) to `1.5202` (Epoch 8);
-  1-epoch small-subset smoke test (`200` train / `50` val / `50` test)
-  completed with `train_loss=8.5416`, `val_loss=3.8872`, and `evaluator.py`
-  scored `mAP@0.5=0.0074` at `1.5` FPS on CPU.
+  `avg_loss` monotonically from `21.3259` (Epoch 1) to `2.8296` (Epoch 15),
+  with `evaluator.py` scoring `D00 recall=25.81%`, `D10 recall=28.57%`,
+  `mAP@0.5=0.0020`, `mAP@0.5:0.95=0.0004` (low precision due to only `75`
+  CPU gradient steps leaving ~100 boxes/image above `0.25`). Side-by-side
+  GT vs. predicted checks saved in `docs/sample_checks/overfit_check_*.jpg`.
+
+### 3.2  Evaluator `compute_ap` sentinel fix & positive/negative objectness balance
+
+- **Decision:** Fixed `compute_ap()` in `src/engine/evaluator.py` so `mpre`
+  starts with `0.0` (not `1.0`) at `mrec = 0.0`, and updated
+  `BaselineDetectionLoss` in `src/models/baseline_cnn.py` to compute separate
+  positive and negative objectness means with hard-negative mining (`top-k`).
+- **Why:** Pre-stage-4 verification caught two real bugs: (1) initializing
+  `mpre[0] = 1.0` caused `compute_ap` to return `1/101` (`0.0099`) per active
+  class even when TP=0 (`0.0074` across 3/4 classes at every IoU threshold,
+  making `mAP@0.5 == mAP@0.5:0.95`); (2) averaging `loss_obj` over all `1,200`
+  grid cells drowned out ~2.7 positives per image, causing the overfit model
+  to predict 0 boxes.
+- **Rejected:** Leaving `mpre[0] = 1.0` or uniform `obj_weights.mean()`.
+- **Evidence:** All 4 evaluator tests in `tests/test_evaluator.py` pass
+  (shifted boxes ~0.6–0.7 IoU give `mAP@0.5=1.0` and `mAP@0.5:0.95 < 0.7`;
+  all-wrong-class predictions give `0.0`); overfit check went from `0`
+  predicted boxes (`0.0000` recall) to `25.81%` `D00` recall and `28.57%`
+  `D10` recall in 15 CPU epochs.
 
 ---
 
@@ -206,6 +226,6 @@ Items marked (verify) must be checked against the RDD2022 paper before the final
 - Key finding: `Czech`, `Norway`, and `United_States` have `0` `D40` (pothole) labels in `dronefreak/RDD2022`; potholes (`10,705` total) exist only in `Japan`, `India`, `China_Drone`, and `China_MotorBike`. Holding out `India` (`1,372` potholes) ensures `test_unseen` tests pothole detection as well as cracks.
 
 ### Stage 3 — Baseline CNN (local CPU verification; full 30-epoch Colab run pending)
-- Local 1-epoch smoke test (`Czech` + `United_States`, `--small-subset`, `200` train / `50` val / `50` test on CPU): `train_loss=8.5416`, `val_loss=3.8872`, `mAP@0.5=0.0074`, `mAP@0.5:0.95=0.0074`, `FPS=1.5` (CPU). `test_unseen` (`India`) skipped locally (`0` images downloaded).
-- Local 20-image (`54` boxes) 8-epoch overfit test on CPU: `avg_loss` dropped from `14.2049` (Epoch 1) -> `11.2212` -> `7.5354` -> `3.2385` -> `2.1100` -> `1.9719` -> `1.5634` -> `1.5202` (Epoch 8).
+- Local 1-epoch smoke test (`Czech` + `United_States`, `--small-subset`, `200` train / `50` val / `50` test on CPU): `train_loss=8.5416`, `val_loss=3.8872`, `FPS=1.5` (CPU). (Initial `mAP@0.5 = mAP@0.5:0.95 = 0.0074` was caused by the `compute_ap` sentinel bug fixed in Decision 3.2; true TP=0 mAP is `0.0000`.) `test_unseen` (`India`) skipped locally (`0` images downloaded).
+- Local 20-image (`54` boxes) 15-epoch overfit test on CPU (with hard-negative mining): `avg_loss` dropped from `21.3259` (Epoch 1) to `2.8296` (Epoch 15); `evaluator.py` on those 20 images gave `mAP@0.5=0.0020`, `mAP@0.5:0.95=0.0004`, `D00 recall=25.81%`, `D10 recall=28.57%` (with 100 pred boxes/image after 75 CPU steps; see `docs/sample_checks/overfit_check_*.jpg`).
 - Full 30-epoch training on all 6 training countries and `India` `test_unseen` evaluation to be run on Google Colab GPU via `notebooks/02_train_baseline.ipynb`.

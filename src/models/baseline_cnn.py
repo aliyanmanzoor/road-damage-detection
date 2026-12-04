@@ -239,7 +239,7 @@ class BaselineDetectionLoss(nn.Module):
         obj_weight: float = 1.0,
         cls_weight: float = 1.0,
         box_weight: float = 5.0,
-        noobj_weight: float = 0.5,
+        noobj_weight: float = 1.5,
     ) -> None:
         super().__init__()
         self.register_buffer("anchors", anchors)
@@ -307,11 +307,24 @@ class BaselineDetectionLoss(nn.Module):
                 th_target[img_idx, ak, gj, gi] = torch.log(bh[k] / anchors[ak, 1]).clamp(-4.0, 4.0)
                 cls_target[img_idx, ak, gj, gi] = (labels[k] - 1).clamp(0, preds.shape[-1] - 6)
 
-        # Objectness loss (weighted pos vs no-obj)
+        # Objectness loss: separate pos/neg means + hard-negative mining so
+        # background cells do not drown out positives AND high-scoring FPs
+        # are actively suppressed.
         obj_logits = preds[..., 4]
-        bce_all = F.binary_cross_entropy_with_logits(obj_logits, obj_target, reduction="none")
-        obj_weights = torch.where(pos_mask, 1.0, self.noobj_weight)
-        loss_obj = (bce_all * obj_weights).mean()
+        neg_mask = ~pos_mask
+        neg_bce = F.binary_cross_entropy_with_logits(
+            obj_logits[neg_mask], obj_target[neg_mask], reduction="none"
+        )
+        n_pos = int(pos_mask.sum().item())
+        k = min(len(neg_bce), max(32, n_pos * 5))
+        loss_obj_neg = 0.5 * neg_bce.mean() + 0.5 * neg_bce.topk(k).values.mean()
+        if pos_mask.any():
+            loss_obj_pos = F.binary_cross_entropy_with_logits(
+                obj_logits[pos_mask], obj_target[pos_mask]
+            )
+            loss_obj = loss_obj_pos + self.noobj_weight * loss_obj_neg
+        else:
+            loss_obj = self.noobj_weight * loss_obj_neg
 
         if pos_mask.any():
             pred_xy = torch.sigmoid(preds[..., :2][pos_mask])
