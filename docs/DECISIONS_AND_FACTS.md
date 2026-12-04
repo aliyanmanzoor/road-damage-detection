@@ -7,20 +7,22 @@ supporting evidence.
 
 ## Stage 1 — Scaffolding & Data Pipeline
 
-### 1.1  Hold-out country = United States
+### 1.1  Hold-out country = India (updated from United_States)
 
-- **Decision:** Hold out the entire United States subset as the "unseen roads"
-  generalization test set.
-- **Why:** The US data comes from a single consistent dashcam setup, making it a
-  clean out-of-distribution test.  India stays in training because its volume and
-  diversity improve the model's exposure to varied road surfaces and damage
-  patterns.
-- **Rejected:** China — it mixes two very different capture methods (drone and
-  motorbike), so a model's failure on China could reflect the camera-angle
-  shift rather than true generalization to unseen roads.
-- **Evidence:** RDD2022 release notes confirm China_Drone uses overhead UAV
-  imagery while China_MotorBike uses street-level video; this dual-domain split
-  is a known confound in the CRDDC 2022 challenge results (Arya et al., 2022).
+- **Decision:** Hold out the entire `India` subset (`7,706` images) as the
+  "unseen roads" generalization test set.
+- **Why:** `United_States` has `0` `D40` (pothole) labels, so it cannot test
+  pothole detection at all. `India` has `1,372` potholes (`5,016` total boxes)
+  and road conditions closest to Pakistani roads, making it the most
+  meaningful unseen-roads test for our demo. (Note: `India` has only `68`
+  `D10` transverse-crack boxes, so `D10` metrics on `India` will be noisy.)
+- **Rejected:** `United_States` (`0` potholes), `China` (mixes two very
+  different camera setups: aerial drone and motorbike), `Czech` (`0` potholes
+  and only `1,548` 4-class boxes).
+- **Evidence:** Per-country class counts from `dronefreak/RDD2022`
+  (`metadata.jsonl` across all `38,385` images): `India` has `D00=1,555`,
+  `D10=68`, `D20=2,021`, `D40=1,372` (`5,016` total), whereas `United_States`,
+  `Czech`, and `Norway` all have `D40=0`.
 
 ### 1.2  Image size = 640 × 640 with letterbox padding
 
@@ -115,7 +117,7 @@ supporting evidence.
 - **Rejected:** Hardcoding all 7 country names, which crashes on partial
   local downloads.
 - **Evidence:** Executed end-to-end on local `Czech` + `United_States`
-  (`7,634` images, `11,885` boxes) producing 5 CSVs and 4 PNGs.
+  (`7,634` images, `12,427` boxes) producing 5 CSVs and 4 PNGs.
 
 ---
 
@@ -129,15 +131,30 @@ Items marked (verify) must be checked against the RDD2022 paper before the final
 - Only 38,385 images have public labels. About 9,035 official test images have no public labels, so they cannot be used for scoring. (The proposal's "about 47,000 images" includes these.)
 - Labeled images per country: Japan 10,506; India 7,706; Norway 8,161; United_States 4,805; Czech 2,829; China_Drone 2,401; China_MotorBike 1,977 (sum 38,385). China is two separate camera setups: drone (aerial, 512x512) and motorbike (verify).
 - The Hugging Face copy has 59,167 boxes over four classes: 0=D00 longitudinal crack, 1=D10 transverse crack, 2=D20 alligator crack, 3=D40 pothole. Class "other" (D50) was already removed in that copy.
-- Labels are in YOLO text format. Images with an empty or missing label file are roads with no damage (background).
-- Background images (checked on downloaded countries): Czech 1,817 of 2,829 (about 64%); United_States 261 of 4,805 (about 5%). Czech 1,012 images with boxes; United_States 4,544.
+- Labels are in YOLO text format. Every image has a matching `.txt` label file (empty when there is no damage / background). A missing `.txt` file raises `FileNotFoundError` so incomplete downloads are never silently treated as background.
+- Background images (checked on downloaded countries): `Czech` `1,817` of `2,829` (`64.23%`, `1,012` with boxes); `United_States` `24` of `4,805` (`0.50%`, `4,781` with boxes — the earlier `261` / ~5% figure was wrong due to `239` missing `.txt` files from an interrupted download).
+- Per-country 4-class box counts in `dronefreak/RDD2022` (from the 13 `metadata.jsonl` files):
+
+| Country | Images | D00 (0) | D10 (1) | D20 (2) | D40 (3) | Total Boxes |
+|---|---:|---:|---:|---:|---:|---:|
+| `Japan` | 10,506 | 4,049 | 3,979 | 6,198 | 8,284 | 22,510 |
+| `India` | 7,706 | 1,555 | 68 | 2,021 | 1,372 | 5,016 |
+| `China_Drone` | 2,401 | 1,426 | 1,263 | 293 | 772 | 3,754 |
+| `China_MotorBike` | 1,977 | 2,678 | 1,096 | 641 | 277 | 4,692 |
+| `Norway` | 8,161 | 8,570 | 1,730 | 468 | 0 | 10,768 |
+| `Czech` | 2,829 | 988 | 399 | 161 | 0 | 1,548 |
+| `United_States` | 4,805 | 6,750 | 3,295 | 834 | 0 | 10,879 |
+| **Total** | **38,385** | **26,016** | **11,830** | **10,616** | **10,705** | **59,167** |
+
+- Potholes (`D40`) exist **only** in `Japan`, `India`, `China_Drone`, and `China_MotorBike`. `Czech`, `Norway`, and `United_States` have zero pothole labels, which may mean potholes there were not labeled (verify in the paper).
+- Note on paper totals: the RDD2022 paper's table reports ~`1,745` boxes for `Czech` and ~`11,014` for `United_States` — those totals include D50 ("other") boxes (`197` in `Czech` and `135` in `United_States`) that the Hugging Face copy removed, leaving the 4-class counts `Czech` `1,548` and `United_States` `10,879`.
 
 ## 2. Data source and licensing
 - Credit the original paper: Arya et al., "RDD2022: A multi-national image dataset for automatic road damage detection", arXiv:2209.08538. (See Decisions 1.6 for S3/FigShare blocks, pinned Hugging Face revision, CC BY-SA 4.0 license, and `docs/sample_checks/`.)
 
 ## 3. Design decisions and reasons
 - The Hugging Face repo's own split was train 26,869 / valid 5,758 / test 5,758 (ignored in favor of our own split — see Decision 1.4).
-- Additional hold-out rationale (see Decision 1.1): United_States has many labeled damage instances (about 11,014 in the paper's table (verify)) and losing it costs only about 12% of training images; Czech was rejected for hold-out because it has too few damage labels (about 1,745 (verify)) for stable per-class numbers; India stays in training because its roads are probably closest to Pakistan's.
+- Hold-out rationale (see Decision 1.1): `United_States` has `0` `D40` (pothole) labels so it cannot test potholes; `India` (`7,706` images, `1,372` potholes) is held out instead and is probably closest to Pakistani roads, though it has only `68` `D10` boxes so `D10` results on `India` will be noisy.
 - Augmentation (Albumentations, bbox-aware): flips, brightness changes, small rotations (YOLOv8 also uses its built-in augmentation).
 - Unified evaluator (`src/engine/evaluator.py`): precision, recall, F1 (per class), mAP@0.5, mAP@0.5:0.95, inference speed (FPS). Tested: perfect predictions give mAP 1.0, empty predictions give 0.
 - Checkpoints are saved every epoch with resume support, and a small-subset mode exists, because free GPU sessions are time-limited.
@@ -150,7 +167,7 @@ Items marked (verify) must be checked against the RDD2022 paper before the final
 - Extra planned tests: our own photos from Rawalpindi/Islamabad, and a gallery of failure cases.
 
 ## 5. Limitations and honest notes
-- Czech is mostly clean roads (about 64% background) while United_States is almost all damaged roads (about 5% background). Scores on the US test set partly reflect that difference, not only generalization. (See Decision 1.6 on random-split vs. US unseen-country check.)
+- `Czech` is mostly clean roads (`64.23%` background) while `United_States` is almost all damaged roads (`0.50%` background). (See Decision 1.6 on random-split vs. unseen-country check.)
 - Small-subset pipeline runs are only plumbing tests, not results.
 - The Hugging Face copy is a third-party repackaging of the official data.
 
@@ -163,6 +180,6 @@ Items marked (verify) must be checked against the RDD2022 paper before the final
 
 ### Stage 2 EDA numbers (observed on local `Czech` + `United_States`; re-run on Colab for all 7 subsets)
 - `Czech`: `2,829` images (`600x600`), `1,012` damaged, `1,817` background (`64.23%`), `1,548` boxes (`D00=988`, `D10=399`, `D20=161`, `D40=0`), `1.53` boxes/damaged image.
-- `United_States`: `4,805` images (`640x640`), `4,544` damaged, `261` background (`5.43%`), `10,337` boxes (`D00=6,415`, `D10=3,134`, `D20=788`, `D40=0`), `2.27` boxes/damaged image.
-- Combined (`Czech` + `United_States`): `7,634` images, `11,885` boxes (`D00=7,403` [62.29%], `D10=3,533` [29.73%], `D20=949` [7.98%], `D40=0` [0.00%]).
-- Key finding: `D40` (pothole) has `0` boxes in both `Czech` and `United_States`, so `test_unseen` (`United_States`) cannot score `D40`; pothole performance will be measured on our `test` split (from `Japan`, `India`, `Norway`, `China`) and our Rawalpindi/Islamabad test photos.
+- `United_States`: `4,805` images (`640x640`), `4,781` damaged, `24` background (`0.50%`), `10,879` boxes (`D00=6,750`, `D10=3,295`, `D20=834`, `D40=0`), `2.28` boxes/damaged image.
+- Combined (`Czech` + `United_States`): `7,634` images, `12,427` boxes (`D00=7,738` [62.27%], `D10=3,694` [29.73%], `D20=995` [8.01%], `D40=0` [0.00%]).
+- Key finding: `Czech`, `Norway`, and `United_States` have `0` `D40` (pothole) labels in `dronefreak/RDD2022`; potholes (`10,705` total) exist only in `Japan`, `India`, `China_Drone`, and `China_MotorBike`. Holding out `India` (`1,372` potholes) ensures `test_unseen` tests pothole detection as well as cracks.

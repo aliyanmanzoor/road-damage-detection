@@ -4,6 +4,15 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Stage 2.1 — Label Integrity Fix & Hold-out Switch to India (2026-12-04)
+
+#### Fixed & Changed
+- Fixed `src/data/download.py`: `_country_already_downloaded()` now verifies every `.jpg` has a matching `.txt` label file before skipping; re-synced `United_States` (`4,805` / `4,805` files)
+- Updated `src/data/parse_yolo_raw.py` to raise `FileNotFoundError` on missing `.txt` label files (empty `.txt` files remain valid background frames)
+- Changed `holdout_country` from `United_States` to `India` in `configs/base.yaml`, `src/data/split.py` (with warning when absent from a local subset), `README.md`, and `tests/test_dataset.py`
+- Re-executed `notebooks/01_data_exploration.ipynb` and updated `results/metrics/eda_*.csv` and `results/plots/eda_*.png`
+- Updated `docs/DECISIONS_AND_FACTS.md` with corrected `United_States` background counts (`24 / 4,805`, `0.50%`), full 7-country 4-class table (`59,167` boxes), D50 removal explanation, and `India` hold-out rationale
+
 ### Stage 2 — Exploratory Data Analysis (2026-12-04)
 
 #### Added

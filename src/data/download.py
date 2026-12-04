@@ -16,9 +16,11 @@ into::
 
 from __future__ import annotations
 
+import os
 import shutil
 from pathlib import Path
 
+os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
 from huggingface_hub import snapshot_download
 
 DEFAULT_REPO_ID = "dronefreak/RDD2022"
@@ -36,14 +38,24 @@ ALL_COUNTRIES = [
 
 
 def _country_already_downloaded(raw_dir: Path, country: str) -> bool:
+    """Return True only if images/ and labels/ exist and every image has a .txt label."""
     img_dir = raw_dir / country / "images"
     lbl_dir = raw_dir / country / "labels"
-    return (
-        img_dir.exists()
-        and lbl_dir.exists()
-        and any(img_dir.glob("*.jpg"))
-        and any(lbl_dir.glob("*.txt"))
-    )
+    if not img_dir.exists() or not lbl_dir.exists():
+        return False
+
+    img_stems = {p.stem for p in img_dir.glob("*.jpg")}
+    if not img_stems:
+        return False
+
+    lbl_stems = {p.stem for p in lbl_dir.glob("*.txt")}
+    missing = img_stems - lbl_stems
+    if missing:
+        print(
+            f"  [incomplete] {country}: {len(missing)} image(s) missing .txt label files — will re-sync"
+        )
+        return False
+    return True
 
 
 def download_rdd2022(

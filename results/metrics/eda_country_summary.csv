@@ -1,3 +1,3 @@
 country,total_images,damaged_images,background_images,total_boxes,background_pct,boxes_per_damaged_img
 Czech,2829,1012,1817,1548,64.23,1.53
-United_States,4805,4544,261,10337,5.43,2.27
+United_States,4805,4781,24,10879,0.5,2.28

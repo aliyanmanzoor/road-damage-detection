@@ -11,7 +11,7 @@ from typing import Any
 
 def split_annotations(
     annotations: list[dict[str, Any]],
-    holdout_country: str = "United_States",
+    holdout_country: str = "India",
     ratios: dict[str, float] | None = None,
     seed: int = 42,
     small_subset: bool = False,
@@ -26,7 +26,13 @@ def split_annotations(
     holdout = [a for a in annotations if a["country"] == holdout_country]
     remaining = [a for a in annotations if a["country"] != holdout_country]
 
-    print(f"Hold-out ({holdout_country}): {len(holdout)} images")
+    if not holdout:
+        print(
+            f"[warn] Hold-out country '{holdout_country}' has 0 images in this subset "
+            "— 'test_unseen' will be empty."
+        )
+    else:
+        print(f"Hold-out ({holdout_country}): {len(holdout)} images")
     print(f"Remaining (for train/val/test): {len(remaining)} images")
 
     by_country: dict[str, list] = defaultdict(list)

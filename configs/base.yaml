@@ -20,7 +20,7 @@ raw_dir: "data/raw"
 processed_dir: "data/processed"
 
 # Split configuration
-holdout_country: "United_States"
+holdout_country: "India"
 split_ratios:
   train: 0.8
   val: 0.1

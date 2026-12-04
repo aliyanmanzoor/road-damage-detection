@@ -62,8 +62,8 @@ Data is loaded from the Hugging Face copy ([`dronefreak/RDD2022`](https://huggin
 
 - **Publicly labeled images:** `38,385` images across 6 countries (`Japan`, `India`, `Czech`, `Norway`, `United_States`, `China_Drone`, `China_MotorBike`).
 - **Why our own test split:** The official RDD2022 challenge test set (~9,035 images) has no public labels, so we ignore the HF repo's splits, flatten all labeled images, and create our own reproducible split (seed `42`):
-  - **Training countries:** Japan, India, Czech, Norway, China (Drone + MotorBike) — split `80/10/10` train/val/test per country.
-  - **Held-out country:** `United_States` (4,805 images) — kept completely separate as the unseen-roads generalization test.
+  - **Training countries:** Japan, United States, Czech, Norway, China (Drone + MotorBike) — split `80/10/10` train/val/test per country.
+  - **Held-out country:** `India` (7,706 images, 1,372 potholes) — kept completely separate as the unseen-roads generalization test.
 - **Visual sanity checks:** Sample ground-truth box checks are saved in [`docs/sample_checks/`](docs/sample_checks/).
 
 ## Model Weights

@@ -8,9 +8,12 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+import pytest
+
 from src.data.augment import get_train_transforms, get_val_transforms
 from src.data.clean import clean_and_resize_split, letterbox_resize, rescale_boxes
 from src.data.dataset_voc import RoadDamageDataset
+from src.data.download import _country_already_downloaded
 from src.data.parse_voc import parse_all_countries
 from src.data.parse_yolo_raw import parse_all_countries_yolo
 from src.data.prepare_yolo import prepare_yolo_dataset
@@ -79,11 +82,11 @@ def _make_synthetic_country(
 def test_parse_split_clean_and_yolo(tmp_path: Path) -> None:
     raw_dir = tmp_path / "raw"
     processed_dir = tmp_path / "processed"
-    countries = ["Japan", "India", "United_States"]
+    countries = ["Japan", "Czech", "India"]
 
     _make_synthetic_country(raw_dir, "Japan", n_images=10)
-    _make_synthetic_country(raw_dir, "India", n_images=10)
-    _make_synthetic_country(raw_dir, "United_States", n_images=5)
+    _make_synthetic_country(raw_dir, "Czech", n_images=10)
+    _make_synthetic_country(raw_dir, "India", n_images=5)
 
     anns = parse_all_countries(raw_dir, countries)
     assert len(anns) == 25
@@ -91,12 +94,12 @@ def test_parse_split_clean_and_yolo(tmp_path: Path) -> None:
 
     splits = split_annotations(
         anns,
-        holdout_country="United_States",
+        holdout_country="India",
         ratios={"train": 0.8, "val": 0.1, "test": 0.1},
         seed=42,
     )
     assert len(splits["test_unseen"]) == 5
-    assert all(a["country"] == "United_States" for a in splits["test_unseen"])
+    assert all(a["country"] == "India" for a in splits["test_unseen"])
     assert len(splits["train"]) + len(splits["val"]) + len(splits["test"]) == 20
 
     processed_splits = {}
@@ -137,7 +140,7 @@ def test_letterbox_and_rescale() -> None:
 
 def test_parse_yolo_raw_and_country_filter(tmp_path: Path) -> None:
     raw_dir = tmp_path / "raw"
-    for country, n in [("Czech", 4), ("United_States", 3)]:
+    for country, n in [("Czech", 4), ("India", 3)]:
         img_dir = raw_dir / country / "images"
         lbl_dir = raw_dir / country / "labels"
         img_dir.mkdir(parents=True, exist_ok=True)
@@ -151,20 +154,28 @@ def test_parse_yolo_raw_and_country_filter(tmp_path: Path) -> None:
                 "3 0.500000 0.500000 0.200000 0.100000\n", encoding="utf-8"
             )
 
-    anns = parse_all_countries_yolo(raw_dir, ["Czech", "United_States"])
+    anns = parse_all_countries_yolo(raw_dir, ["Czech", "India"])
     assert len(anns) == 7
     assert anns[0]["boxes"][0]["label"] == "D40"
     assert anns[0]["width"] == 600 and anns[0]["height"] == 600
 
     splits = split_annotations(
-        anns, holdout_country="United_States", seed=42
+        anns, holdout_country="India", seed=42
     )
     assert len(splits["test_unseen"]) == 3
     assert len(splits["train"]) + len(splits["val"]) + len(splits["test"]) == 4
 
+    # Also verify splitting works cleanly when hold-out country is absent
+    czech_only = [a for a in anns if a["country"] == "Czech"]
+    splits_no_holdout = split_annotations(
+        czech_only, holdout_country="India", seed=42
+    )
+    assert splits_no_holdout["test_unseen"] == []
+    assert len(splits_no_holdout["train"]) + len(splits_no_holdout["val"]) + len(splits_no_holdout["test"]) == 4
 
-def test_missing_and_empty_label_files_kept_as_background(tmp_path: Path) -> None:
-    """Images with no .txt file or an empty .txt file must be kept as background."""
+
+def test_empty_label_file_kept_as_background_and_missing_raises(tmp_path: Path) -> None:
+    """Empty .txt file is background; missing .txt file must raise FileNotFoundError."""
     raw_dir = tmp_path / "raw"
     processed_dir = tmp_path / "processed"
     img_dir = raw_dir / "United_States" / "images"
@@ -172,33 +183,52 @@ def test_missing_and_empty_label_files_kept_as_background(tmp_path: Path) -> Non
     img_dir.mkdir(parents=True, exist_ok=True)
     lbl_dir.mkdir(parents=True, exist_ok=True)
 
-    # 1. Image with NO label file at all
-    cv2.imwrite(str(img_dir / "United_States_000001.jpg"), np.zeros((600, 600, 3), dtype=np.uint8))
-    # 2. Image with an EMPTY label file
+    # 1. Image with an EMPTY label file -> valid background frame
     cv2.imwrite(str(img_dir / "United_States_000002.jpg"), np.zeros((600, 600, 3), dtype=np.uint8))
     (lbl_dir / "United_States_000002.txt").write_text("", encoding="utf-8")
 
     anns = parse_all_countries_yolo(raw_dir, ["United_States"])
-    assert len(anns) == 2
-    assert all(a["boxes"] == [] for a in anns)
+    assert len(anns) == 1
+    assert anns[0]["boxes"] == []
 
-    cleaned = clean_and_resize_split(anns, processed_dir, "test_unseen", target_size=640)
-    assert len(cleaned) == 2
-    assert all(c["boxes"] == [] for c in cleaned)
+    cleaned = clean_and_resize_split(anns, processed_dir, "train", target_size=640)
+    assert len(cleaned) == 1
+    assert cleaned[0]["boxes"] == []
 
-    # Verify RoadDamageDataset with both train & val Albumentations transforms
     for tf in (get_train_transforms(640), get_val_transforms(640)):
         ds = RoadDamageDataset(cleaned, transforms=tf)
-        assert len(ds) == 2
-        for i in range(len(ds)):
-            img_t, target = ds[i]
-            assert img_t.shape == (3, 640, 640)
-            assert target["boxes"].shape == (0, 4)
-            assert target["labels"].shape == (0,)
+        assert len(ds) == 1
+        img_t, target = ds[0]
+        assert img_t.shape == (3, 640, 640)
+        assert target["boxes"].shape == (0, 4)
+        assert target["labels"].shape == (0,)
 
-    # Verify YOLO conversion writes empty .txt files for background images
     (processed_dir / "train.json").write_text(json.dumps(cleaned), encoding="utf-8")
     prepare_yolo_dataset(processed_dir, tmp_path)
     yolo_lbls = sorted((processed_dir / "yolo" / "train" / "labels").glob("*.txt"))
-    assert len(yolo_lbls) == 2
-    assert all(p.read_text(encoding="utf-8") == "" for p in yolo_lbls)
+    assert len(yolo_lbls) == 1
+    assert yolo_lbls[0].read_text(encoding="utf-8") == ""
+
+    # 2. Add an image with NO label file -> must raise FileNotFoundError
+    cv2.imwrite(str(img_dir / "United_States_000001.jpg"), np.zeros((600, 600, 3), dtype=np.uint8))
+    with pytest.raises(FileNotFoundError, match="Missing label file"):
+        parse_all_countries_yolo(raw_dir, ["United_States"])
+
+
+def test_country_already_downloaded_requires_matching_labels(tmp_path: Path) -> None:
+    raw_dir = tmp_path / "raw"
+    img_dir = raw_dir / "United_States" / "images"
+    lbl_dir = raw_dir / "United_States" / "labels"
+    img_dir.mkdir(parents=True, exist_ok=True)
+    lbl_dir.mkdir(parents=True, exist_ok=True)
+
+    cv2.imwrite(str(img_dir / "United_States_000001.jpg"), np.zeros((10, 10, 3), dtype=np.uint8))
+    cv2.imwrite(str(img_dir / "United_States_000002.jpg"), np.zeros((10, 10, 3), dtype=np.uint8))
+    (lbl_dir / "United_States_000001.txt").write_text("", encoding="utf-8")
+
+    # Missing 1 label file -> must return False
+    assert _country_already_downloaded(raw_dir, "United_States") is False
+
+    # Add the second label file -> must return True
+    (lbl_dir / "United_States_000002.txt").write_text("", encoding="utf-8")
+    assert _country_already_downloaded(raw_dir, "United_States") is True

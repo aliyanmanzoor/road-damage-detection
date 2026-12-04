@@ -47,9 +47,16 @@ def parse_single_yolo_image(
     except Exception:
         return None
 
+    if not lbl_path.exists():
+        raise FileNotFoundError(
+            f"Missing label file for {img_path}: expected {lbl_path}. "
+            "Every image in the Hugging Face RDD2022 dataset must have a matching .txt file "
+            "(empty if background). Re-run download to sync incomplete files."
+        )
+
     boxes: list[dict[str, Any]] = []
-    if lbl_path.exists():
-        text = lbl_path.read_text(encoding="utf-8").strip()
+    text = lbl_path.read_text(encoding="utf-8").strip()
+    if text:
         for line in text.splitlines():
             parts = line.strip().split()
             if len(parts) < 5:
