@@ -37,6 +37,16 @@ countries:
   - "Norway"
   - "United_States"
 
+# Plan B fixed subset per country (seed 42, ~15,500 images total; overridden by --full)
+subset_counts:
+  Japan: 4000
+  India: 3000
+  Norway: 2000
+  United_States: 2000
+  Czech: 1500
+  China_Drone: 1500
+  China_MotorBike: 1500
+
 # Small-subset mode (for quick debugging)
 small_subset: false
 small_subset_size: 200   # images per split when small_subset is true

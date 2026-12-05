@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from unittest.mock import MagicMock, patch
 
 import cv2
 import numpy as np
@@ -13,7 +14,12 @@ import pytest
 from src.data.augment import get_train_transforms, get_val_transforms
 from src.data.clean import clean_and_resize_split, letterbox_resize, rescale_boxes
 from src.data.dataset_voc import RoadDamageDataset
-from src.data.download import _country_already_downloaded
+from src.data.download import (
+    _country_already_downloaded,
+    _download_one_file,
+    download_rdd2022,
+    select_country_files,
+)
 from src.data.parse_voc import parse_all_countries
 from src.data.parse_yolo_raw import parse_all_countries_yolo
 from src.data.prepare_yolo import prepare_yolo_dataset
@@ -232,3 +238,64 @@ def test_country_already_downloaded_requires_matching_labels(tmp_path: Path) -> 
     # Add the second label file -> must return True
     (lbl_dir / "United_States_000002.txt").write_text("", encoding="utf-8")
     assert _country_already_downloaded(raw_dir, "United_States") is True
+    assert _country_already_downloaded(raw_dir, "United_States", expected_count=5) is False
+
+
+def test_select_country_files_deterministic_subset() -> None:
+    repo_files = []
+    for i in range(10):
+        repo_files.append(f"data/images/train/shard_000/Czech_{i:06d}.jpg")
+        repo_files.append(f"data/labels/train/shard_000/Czech_{i:06d}.txt")
+    for i in range(6):
+        repo_files.append(f"data/images/valid/shard_000/India_{i:06d}.jpg")
+        repo_files.append(f"data/labels/valid/shard_000/India_{i:06d}.txt")
+
+    sel1 = select_country_files(repo_files, ["Czech", "India"], subset_counts={"Czech": 4, "India": 3}, seed=42)
+    sel2 = select_country_files(repo_files, ["Czech", "India"], subset_counts={"Czech": 4, "India": 3}, seed=42)
+    assert len(sel1["Czech"]) == 4
+    assert len(sel1["India"]) == 3
+    assert sel1 == sel2
+
+
+def test_download_one_file_retries_on_429_and_skips_existing(tmp_path: Path) -> None:
+    dest = tmp_path / "Czech_000001.jpg"
+
+    resp_429 = MagicMock(status_code=429, headers={"Retry-After": "0"})
+    resp_200 = MagicMock(status_code=200, content=b"fakejpgdata")
+    session = MagicMock()
+    session.get.side_effect = [resp_429, resp_200]
+
+    with patch("src.data.download.time.sleep") as mock_sleep:
+        downloaded = _download_one_file(session, "https://example.com/a.jpg", dest)
+        assert downloaded is True
+        assert dest.read_bytes() == b"fakejpgdata"
+        assert session.get.call_count == 2
+        mock_sleep.assert_called_once()
+
+    # Second call should skip without making any GET request
+    downloaded_again = _download_one_file(session, "https://example.com/a.jpg", dest)
+    assert downloaded_again is False
+    assert session.get.call_count == 2
+
+
+def test_download_rdd2022_mocked_uses_subset(tmp_path: Path) -> None:
+    repo_files = []
+    for i in range(5):
+        repo_files.append(f"data/images/train/shard_000/Czech_{i:06d}.jpg")
+        repo_files.append(f"data/labels/train/shard_000/Czech_{i:06d}.txt")
+
+    fake_resp = MagicMock(status_code=200, content=b"data")
+    with patch("src.data.download.HfApi") as mock_api_cls, patch("src.data.download.requests.Session") as mock_sess_cls:
+        mock_api_cls.return_value.list_repo_files.return_value = repo_files
+        mock_sess_cls.return_value.get.return_value = fake_resp
+
+        download_rdd2022(
+            tmp_path,
+            countries=["Czech"],
+            subset_counts={"Czech": 3},
+            seed=42,
+            max_workers=2,
+        )
+
+    assert len(list((tmp_path / "Czech" / "images").glob("*.jpg"))) == 3
+    assert len(list((tmp_path / "Czech" / "labels").glob("*.txt"))) == 3

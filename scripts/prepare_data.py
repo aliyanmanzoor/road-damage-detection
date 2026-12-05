@@ -24,7 +24,13 @@ sys.path.insert(0, str(PROJECT_ROOT))
 
 import yaml
 
-from src.data.download import DEFAULT_REPO_ID, DEFAULT_REVISION, download_rdd2022, verify_dataset
+from src.data.download import (
+    DEFAULT_REPO_ID,
+    DEFAULT_REVISION,
+    DEFAULT_SUBSET_COUNTS,
+    download_rdd2022,
+    verify_dataset,
+)
 from src.data.parse_voc import parse_all_countries
 from src.data.parse_yolo_raw import parse_all_countries_yolo
 from src.data.split import split_annotations, save_splits
@@ -55,7 +61,11 @@ def main() -> None:
     )
     parser.add_argument(
         "--small-subset", action="store_true",
-        help="Use a small subset for quick testing",
+        help="Use a small subset (200 train) for quick plumbing tests",
+    )
+    parser.add_argument(
+        "--full", action="store_true",
+        help="Download all 38,385 images instead of the Plan B ~15,500-image subset",
     )
     parser.add_argument(
         "--skip-download", action="store_true",
@@ -88,11 +98,14 @@ def main() -> None:
     if args.skip_download:
         print("[skip] Download skipped (--skip-download)")
     else:
+        subset_counts = None if args.full else cfg.get("subset_counts", DEFAULT_SUBSET_COUNTS)
         download_rdd2022(
             raw_dir,
             countries=countries,
             repo_id=cfg.get("hf_repo_id", DEFAULT_REPO_ID),
             revision=cfg.get("hf_revision", DEFAULT_REVISION),
+            subset_counts=subset_counts,
+            seed=cfg["seed"],
         )
 
     print("\nVerifying dataset...")

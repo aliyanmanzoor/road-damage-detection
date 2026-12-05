@@ -164,7 +164,7 @@ supporting evidence.
 
 ### 4.1  YOLOv8s wrapper & unified `evaluator.py` adapter
 
-- **Decision:** Fine-tune Ultralytics `yolov8s.pt` (`50` epochs, `patience=10`,
+- **Decision:** Fine-tune Ultralytics `yolov8s.pt` (`30` epochs, `patience=8`,
   `imgsz=640`, `save_period=1`, seed `42`) via `src/models/yolov8.py` on our
   own `data/processed/yolo/data.yaml` (`India` held out), and convert
   Ultralytics `Results` (`0..3` class IDs) to `1..4` via
@@ -180,6 +180,23 @@ supporting evidence.
   `evaluator.py` compatibility; 1-epoch CPU smoke test (`Czech` + `United_States`
   small subset) completed cleanly (`FPS=1.9` on CPU) and wrote
   `results/metrics/yolov8_metrics.csv`.
+
+### 4.2  Plan B fixed ~15,500-image subset & gentle downloader
+
+- **Decision:** Default Colab training and `prepare_data.py` to a fixed random
+  sample per country (seed `42`): `Japan 4,000`, `India 3,000`, `Norway 2,000`,
+  `United_States 2,000`, `Czech 1,500`, `China_Drone 1,500`,
+  `China_MotorBike 1,500` (`15,500` images / `31,000` files total), keeping
+  `--full` to download all `38,385` images. Use 8 parallel workers with single
+  `GET` requests (no `HEAD`), `Retry-After` backoff on HTTP `429`, skip
+  existing files, and print one summary line every 500 files.
+- **Why:** Hugging Face rate-limits (`HTTP 429`) Colab when requesting ~77,000
+  individual files, and free Colab GPU sessions have limited time.
+- **Rejected:** Requesting all `76,789` files by default or unthrottled
+  `snapshot_download`.
+- **Evidence:** Mocked unit tests in `tests/test_dataset.py` verify
+  deterministic seed-42 per-country caps, `HTTP 429` `Retry-After` retry, and
+  existing-file skipping.
 
 ---
 
@@ -229,6 +246,7 @@ Items marked (verify) must be checked against the RDD2022 paper before the final
 - Extra planned tests: our own photos from Rawalpindi/Islamabad, and a gallery of failure cases.
 
 ## 5. Limitations and honest notes
+- Results use a fixed subset of about `15,500` of the `38,385` labeled images (seed `42`: `Japan 4,000`, `India 3,000`, `Norway 2,000`, `United_States 2,000`, `Czech 1,500`, `China_Drone 1,500`, `China_MotorBike 1,500`) because of Hugging Face `HTTP 429` rate limits and limited Colab GPU time (`--full` remains available).
 - `Czech` is mostly clean roads (`64.23%` background) while `United_States` is almost all damaged roads (`0.50%` background). (See Decision 1.6 on random-split vs. unseen-country check.)
 - Small-subset pipeline runs are only plumbing tests, not results.
 - The Hugging Face copy is a third-party repackaging of the official data.

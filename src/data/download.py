@@ -3,25 +3,25 @@
 Source: https://huggingface.co/datasets/dronefreak/RDD2022 (CC BY-SA 4.0)
 Original dataset: Arya et al., arXiv:2209.08538.
 
-The Hugging Face repo stores images and YOLO-format labels across
-``data/{images,labels}/{train,valid,test}/shard_NNN/<Country>_*.{jpg,txt}``.
-We ignore the HF repo's splits, download only the requested countries
-(with resume support via ``huggingface_hub``), and flatten each country
-into::
-
-    data/raw/<Country>/
-    ├── images/   (*.jpg)
-    └── labels/   (*.txt)
+Plan B (default):
+  Lists repo files once via the HF API (no image downloads), picks a fixed
+  random sample per country (seed 42, ~15,500 images total) to stay well
+  under Hugging Face HTTP 429 rate limits, and downloads only those images
+  and their matching ``.txt`` labels using 8 gentle workers (single GET per
+  file, no HEAD requests, Retry-After backoff on 429, skip existing files).
+  Pass ``subset_counts=None`` (or ``--full``) to download all 38,385 images.
 """
 
 from __future__ import annotations
 
 import os
-import shutil
+import random
+import time
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
-os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
-from huggingface_hub import snapshot_download
+import requests
+from huggingface_hub import HfApi
 
 DEFAULT_REPO_ID = "dronefreak/RDD2022"
 DEFAULT_REVISION = "d2be3c74e2bb74c43bb11322411a6d70619b888e"
@@ -36,9 +36,23 @@ ALL_COUNTRIES = [
     "United_States",
 ]
 
+DEFAULT_SUBSET_COUNTS: dict[str, int] = {
+    "Japan": 4000,
+    "India": 3000,
+    "Norway": 2000,
+    "United_States": 2000,
+    "Czech": 1500,
+    "China_Drone": 1500,
+    "China_MotorBike": 1500,
+}
 
-def _country_already_downloaded(raw_dir: Path, country: str) -> bool:
-    """Return True only if images/ and labels/ exist and every image has a .txt label."""
+
+def _country_already_downloaded(
+    raw_dir: Path,
+    country: str,
+    expected_count: int | None = None,
+) -> bool:
+    """Return True if images/ and labels/ exist, every image has a .txt, and count is met."""
     img_dir = raw_dir / country / "images"
     lbl_dir = raw_dir / country / "labels"
     if not img_dir.exists() or not lbl_dir.exists():
@@ -46,6 +60,9 @@ def _country_already_downloaded(raw_dir: Path, country: str) -> bool:
 
     img_stems = {p.stem for p in img_dir.glob("*.jpg")}
     if not img_stems:
+        return False
+
+    if expected_count is not None and len(img_stems) < expected_count:
         return False
 
     lbl_stems = {p.stem for p in lbl_dir.glob("*.txt")}
@@ -58,22 +75,104 @@ def _country_already_downloaded(raw_dir: Path, country: str) -> bool:
     return True
 
 
+def _extract_country_from_filename(fname: str) -> str:
+    if fname.startswith("China_Drone_"):
+        return "China_Drone"
+    if fname.startswith("China_MotorBike_"):
+        return "China_MotorBike"
+    if fname.startswith("United_States_"):
+        return "United_States"
+    return fname.split("_")[0]
+
+
+def select_country_files(
+    repo_files: list[str],
+    countries: list[str],
+    subset_counts: dict[str, int] | None = None,
+    seed: int = 42,
+) -> dict[str, list[tuple[str, str]]]:
+    """Select (image_rpath, label_rpath) pairs per country from HF repo file list."""
+    imgs_by_country: dict[str, dict[str, str]] = {c: {} for c in countries}
+    lbls_by_country: dict[str, dict[str, str]] = {c: {} for c in countries}
+
+    for rpath in repo_files:
+        if not rpath.startswith("data/"):
+            continue
+        parts = rpath.split("/")
+        fname = parts[-1]
+        if rpath.startswith("data/images/") and fname.endswith(".jpg"):
+            c = _extract_country_from_filename(fname)
+            if c in imgs_by_country:
+                imgs_by_country[c][fname[:-4]] = rpath
+        elif rpath.startswith("data/labels/") and fname.endswith(".txt"):
+            c = _extract_country_from_filename(fname)
+            if c in lbls_by_country:
+                lbls_by_country[c][fname[:-4]] = rpath
+
+    rng = random.Random(seed)
+    selected: dict[str, list[tuple[str, str]]] = {}
+
+    for c in countries:
+        stems = sorted(set(imgs_by_country[c].keys()) & set(lbls_by_country[c].keys()))
+        pairs = [(imgs_by_country[c][st], lbls_by_country[c][st]) for st in stems]
+        if subset_counts is not None and c in subset_counts:
+            cap = subset_counts[c]
+            if len(pairs) > cap:
+                rng.shuffle(pairs)
+                pairs = pairs[:cap]
+        selected[c] = pairs
+
+    return selected
+
+
+def _download_one_file(
+    session: requests.Session,
+    url: str,
+    dest: Path,
+    max_retries: int = 5,
+) -> bool:
+    """Download a single file via GET (no HEAD), retrying on HTTP 429 with Retry-After."""
+    if dest.exists():
+        # Empty .txt is valid (background); empty .jpg is corrupt
+        if dest.suffix == ".txt" or dest.stat().st_size > 0:
+            return False  # skipped
+
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    for attempt in range(max_retries + 1):
+        resp = session.get(url, timeout=30)
+        if resp.status_code == 200:
+            dest.write_bytes(resp.content)
+            return True
+        if resp.status_code == 429 or resp.status_code >= 500:
+            if attempt == max_retries:
+                resp.raise_for_status()
+            retry_after = resp.headers.get("Retry-After")
+            wait_s = float(retry_after) if retry_after and retry_after.isdigit() else (2.0 ** attempt)
+            time.sleep(min(wait_s, 60.0))
+            continue
+        resp.raise_for_status()
+    return False
+
+
 def download_rdd2022(
     raw_dir: str | Path,
     countries: list[str] | None = None,
     repo_id: str = DEFAULT_REPO_ID,
     revision: str = DEFAULT_REVISION,
+    subset_counts: dict[str, int] | None = DEFAULT_SUBSET_COUNTS,
+    seed: int = 42,
+    max_workers: int = 8,
 ) -> Path:
-    """Download requested countries from Hugging Face and flatten into raw_dir.
+    """Download requested countries (fixed subset by default) from Hugging Face.
 
     Args:
-        raw_dir:   Destination root (e.g. ``data/raw``).
-        countries: List of country prefixes to download. None = all 7.
-        repo_id:   Hugging Face dataset repository ID.
-        revision:  Exact git commit SHA to pin for reproducibility.
-
-    Returns:
-        Path to raw_dir.
+        raw_dir:       Destination root (e.g. ``data/raw``).
+        countries:     List of country prefixes. None = all 7.
+        repo_id:       Hugging Face dataset repository ID.
+        revision:      Exact git commit SHA to pin for reproducibility.
+        subset_counts: Dict of ``country -> max_images`` (None = full dataset).
+        seed:          Random seed for deterministic subset selection.
+        max_workers:   Parallel GET workers (default 8).
     """
     raw_dir = Path(raw_dir)
     raw_dir.mkdir(parents=True, exist_ok=True)
@@ -86,7 +185,8 @@ def download_rdd2022(
         if country not in ALL_COUNTRIES:
             print(f"  [warn] Unknown country '{country}', skipping")
             continue
-        if _country_already_downloaded(raw_dir, country):
+        exp = subset_counts.get(country) if subset_counts else None
+        if _country_already_downloaded(raw_dir, country, expected_count=exp):
             print(f"  [skip] {country} already present in {raw_dir / country}")
         else:
             missing.append(country)
@@ -95,43 +195,47 @@ def download_rdd2022(
         print(f"\nAll requested countries already present at {raw_dir}")
         return raw_dir
 
-    # Build allow_patterns for only the requested countries (images + labels)
-    allow_patterns: list[str] = []
+    print(f"\nListing files from hf://{repo_id}@{revision[:12]} (no image downloads)...")
+    api = HfApi()
+    repo_files = api.list_repo_files(repo_id=repo_id, repo_type="dataset", revision=revision)
+    selected = select_country_files(repo_files, missing, subset_counts=subset_counts, seed=seed)
+
+    base_url = f"https://huggingface.co/datasets/{repo_id}/resolve/{revision}"
+    jobs: list[tuple[str, Path]] = []
     for c in missing:
-        allow_patterns.append(f"data/images/*/*/{c}_*.jpg")
-        allow_patterns.append(f"data/labels/*/*/{c}_*.txt")
-
-    tmp_dir = raw_dir / "_hf_download"
-    print(f"\nDownloading {missing} from hf://{repo_id}@{revision[:12]}...")
-    snapshot_download(
-        repo_id=repo_id,
-        repo_type="dataset",
-        revision=revision,
-        local_dir=str(tmp_dir),
-        allow_patterns=allow_patterns,
-    )
-
-    # Flatten shards/splits into data/raw/<Country>/{images,labels}/
-    for country in missing:
-        img_out = raw_dir / country / "images"
-        lbl_out = raw_dir / country / "labels"
+        img_out = raw_dir / c / "images"
+        lbl_out = raw_dir / c / "labels"
         img_out.mkdir(parents=True, exist_ok=True)
         lbl_out.mkdir(parents=True, exist_ok=True)
+        pairs = selected[c]
+        print(f"  [plan] {c:18s}: {len(pairs):,} images ({len(pairs) * 2:,} files)")
+        for img_rp, lbl_rp in pairs:
+            jobs.append((f"{base_url}/{img_rp}", img_out / Path(img_rp).name))
+            jobs.append((f"{base_url}/{lbl_rp}", lbl_out / Path(lbl_rp).name))
 
-        moved_imgs = 0
-        for src in (tmp_dir / "data" / "images").rglob(f"{country}_*.jpg"):
-            shutil.move(str(src), str(img_out / src.name))
-            moved_imgs += 1
+    total_jobs = len(jobs)
+    print(f"Downloading {total_jobs:,} files with {max_workers} gentle workers...")
+    session = requests.Session()
+    done = 0
+    downloaded = 0
+    skipped = 0
 
-        moved_lbls = 0
-        for src in (tmp_dir / "data" / "labels").rglob(f"{country}_*.txt"):
-            shutil.move(str(src), str(lbl_out / src.name))
-            moved_lbls += 1
+    with ThreadPoolExecutor(max_workers=max_workers) as ex:
+        futs = [ex.submit(_download_one_file, session, url, dest) for url, dest in jobs]
+        for fut in as_completed(futs):
+            was_dl = fut.result()
+            done += 1
+            if was_dl:
+                downloaded += 1
+            else:
+                skipped += 1
+            if done % 500 == 0 or done == total_jobs:
+                print(
+                    f"  [progress] {done:,}/{total_jobs:,} files "
+                    f"(downloaded={downloaded:,}, skipped={skipped:,})",
+                    flush=True,
+                )
 
-        print(f"  [ready] {country:18s}  images={moved_imgs:,}  labels={moved_lbls:,}")
-
-    # Clean up temporary HF download directory
-    shutil.rmtree(tmp_dir, ignore_errors=True)
     print(f"\nRDD2022 ready at {raw_dir}")
     return raw_dir
 
@@ -142,7 +246,6 @@ def verify_dataset(raw_dir: str | Path, countries: list[str]) -> dict:
     stats = {}
 
     for country in countries:
-        # Support both flattened HF YOLO layout and legacy VOC XML layout
         img_dir = raw_dir / country / "images"
         lbl_dir = raw_dir / country / "labels"
         if not img_dir.exists():
@@ -170,16 +273,20 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Download RDD2022 from Hugging Face")
     parser.add_argument("--config", default="configs/base.yaml")
     parser.add_argument("--countries", nargs="+", default=None)
+    parser.add_argument("--full", action="store_true", help="Download all 38,385 images instead of Plan B subset")
     args = parser.parse_args()
 
     with open(args.config) as f:
         cfg = yaml.safe_load(f)
 
     countries = args.countries or cfg["countries"]
+    subset_counts = None if args.full else cfg.get("subset_counts", DEFAULT_SUBSET_COUNTS)
     download_rdd2022(
         cfg["raw_dir"],
         countries=countries,
         repo_id=cfg.get("hf_repo_id", DEFAULT_REPO_ID),
         revision=cfg.get("hf_revision", DEFAULT_REVISION),
+        subset_counts=subset_counts,
+        seed=cfg.get("seed", 42),
     )
     verify_dataset(cfg["raw_dir"], countries)

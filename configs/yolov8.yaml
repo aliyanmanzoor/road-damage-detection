@@ -3,10 +3,10 @@ model_name: "yolov8"
 pretrained: "yolov8s.pt"
 
 # Training
-epochs: 50
+epochs: 30
 batch_size: 16
 learning_rate: 0.01
-patience: 10            # early stopping on val mAP
+patience: 8            # early stopping on val mAP
 
 # Augmentation (Ultralytics built-in)
 augment:

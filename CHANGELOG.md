@@ -4,6 +4,15 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Stage 4.1 — Plan B Fixed Subset & Gentle Downloader (2026-12-05)
+
+#### Changed
+- Updated `src/data/download.py` and `scripts/prepare_data.py` to default to a fixed seed-42 subset of `15,500` images (`Japan 4,000`, `India 3,000`, `Norway 2,000`, `United_States 2,000`, `Czech 1,500`, `China_Drone 1,500`, `China_MotorBike 1,500`), keeping `--full` for all `38,385` images
+- Replaced `snapshot_download` with 8-worker gentle `GET` downloader (`Retry-After` backoff on `HTTP 429`, no `HEAD` requests, skip existing files, summary every 500 files)
+- Updated `configs/yolov8.yaml` and `notebooks/03_train_yolov8.ipynb` to `epochs=30`, `patience=8`; updated both Colab notebooks (`02`, `03`) to use the Plan B subset and `%env HF_HUB_DISABLE_PROGRESS_BARS=1`
+- Added mocked unit tests in `tests/test_dataset.py` for subset selection, `HTTP 429` retry, and existing-file skip
+- Recorded the 15,500-image subset decision and rationale in `docs/DECISIONS_AND_FACTS.md`
+
 ### Stage 4 — YOLOv8s Transfer Learning (2026-12-04)
 
 #### Added
