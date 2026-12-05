@@ -198,6 +198,27 @@ supporting evidence.
   deterministic seed-42 per-country caps, `HTTP 429` `Retry-After` retry, and
   existing-file skipping.
 
+## Stage 5 — Faster R-CNN (Transfer Learning)
+
+### 5.1  Faster R-CNN ResNet-50-FPN-v2 (`10` epochs, SGD, AMP)
+
+- **Decision:** Fine-tune torchvision `fasterrcnn_resnet50_fpn_v2` (COCO
+  pretrained weights, `FastRCNNPredictor` head replaced for `4` damage
+  classes + background = `5`) via `src/models/faster_rcnn.py` and
+  `src/engine/trainer.py` (`10` epochs, `batch_size=8`, SGD `lr=0.005` with
+  momentum `0.9`, `StepLR` `step_size=4`, `gamma=0.1`, mixed precision
+  `use_amp=True`, seed `42`, per-epoch checkpoints + resume).
+- **Why:** Two-stage detector with FPN provides a strong accuracy-vs-speed
+  comparison against single-stage `YOLOv8s` and from-scratch `BaselineCNN` on
+  the exact same `15,500`-image Plan B split (`India` held out) and unified
+  `evaluator.py`.
+- **Rejected:** `30` epochs (unnecessarily slow on Colab T4 for a pretrained
+  two-stage detector) or `fasterrcnn_mobilenet_v3_large_fpn` (weaker accuracy).
+- **Evidence:** `tests/test_faster_rcnn.py` (`weights=None`, tiny `128×128`
+  inputs) verifies train loss computation, head output classes (`1..4`), and
+  `evaluator.py` conversion; Colab GPU run pending via
+  `notebooks/04_train_faster_rcnn.ipynb`.
+
 ---
 
 # Project facts (for the report, slides and viva)
@@ -269,6 +290,10 @@ Items marked (verify) must be checked against the RDD2022 paper before the final
 - Local 20-image (`54` boxes) 15-epoch overfit test on CPU (with hard-negative mining): `avg_loss` dropped from `21.3259` (Epoch 1) to `2.8296` (Epoch 15); `evaluator.py` on those 20 images gave `mAP@0.5=0.0020`, `mAP@0.5:0.95=0.0004`, `D00 recall=25.81%`, `D10 recall=28.57%` (with 100 pred boxes/image after 75 CPU steps; see `docs/sample_checks/overfit_check_*.jpg`).
 - Full 30-epoch training on all 6 training countries and `India` `test_unseen` evaluation to be run on Google Colab GPU via `notebooks/02_train_baseline.ipynb`.
 
-### Stage 4 — YOLOv8s (local CPU smoke test; full 50-epoch Colab run pending)
+### Stage 4 — YOLOv8s (local CPU smoke test; full 30-epoch Colab run pending)
 - Local 1-epoch smoke test (`Czech` + `United_States`, `--small-subset`, `device=cpu`): `yolov8s.pt` (`11,127,132` params) trained 1 epoch, saved `last.pt` & `best.pt`, and scored via `evaluator.py` on `test` (`50` images): `mAP@0.5=0.0000`, `mAP@0.5:0.95=0.0000`, `FPS=1.9` (CPU). `test_unseen` (`India`) skipped locally (`0` images).
-- Full 50-epoch training (`patience=10`) on all 6 training countries and `India` `test_unseen` evaluation to be run on Google Colab GPU via `notebooks/03_train_yolov8.ipynb`.
+- Full 30-epoch training (`patience=8`) on the Plan B `15,500`-image subset and `India` `test_unseen` evaluation to be run on Google Colab GPU via `notebooks/03_train_yolov8.ipynb`.
+
+### Stage 5 — Faster R-CNN (Colab GPU run pending)
+- Implemented `FasterRCNNDetector` (`fasterrcnn_resnet50_fpn_v2`, 4 classes + background, `10` epochs, SGD, step LR, AMP, per-epoch checkpoints + resume) and `notebooks/04_train_faster_rcnn.ipynb` (Plan B `15,500`-image subset, Drive persistence).
+- No local training/smoke test run on laptop; verified via `tests/test_faster_rcnn.py` (`weights=None`).

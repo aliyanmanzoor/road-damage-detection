@@ -3,22 +3,24 @@ model_name: "faster_rcnn"
 pretrained: "fasterrcnn_resnet50_fpn_v2"
 
 # Training
-epochs: 30
+epochs: 10
 batch_size: 8
 learning_rate: 0.005
 momentum: 0.9
 weight_decay: 0.0005
 optimizer: "sgd"
+use_amp: true
 
 # LR scheduler
 lr_scheduler: "step"
-lr_step_size: 10
+lr_step_size: 4
 lr_gamma: 0.1
 warmup_epochs: 1
 
-# NMS
+# NMS / inference
 nms_threshold: 0.5
 score_threshold: 0.05
+conf_threshold: 0.25
 
 # Checkpoint
 checkpoint_dir: "checkpoints/faster_rcnn"

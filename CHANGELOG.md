@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Stage 5 — Faster R-CNN Transfer Learning (2026-12-05)
+
+#### Added
+- `src/models/faster_rcnn.py`: `FasterRCNNDetector` (`fasterrcnn_resnet50_fpn_v2`, COCO weights, 4 classes + background) and `faster_rcnn_outputs_to_evaluator_format()`
+- `src/engine/trainer.py`: Added CUDA mixed-precision (`torch.amp`) support when `use_amp: true`
+- `configs/faster_rcnn.yaml`: Configured for `10` epochs, SGD with momentum `0.9`, step LR (`step_size=4`), `use_amp: true`
+- `scripts/train.py`: Added `--model faster_rcnn` support
+- `notebooks/04_train_faster_rcnn.ipynb`: Colab-ready notebook with Plan B `15,500`-image subset, Google Drive persistence, `%env HF_HUB_DISABLE_PROGRESS_BARS=1`, and `!python scripts/train.py --model faster_rcnn --epochs 10 --resume`
+- `tests/test_faster_rcnn.py`: Unit tests with `weights=None` and tiny random inputs
+
 ### Stage 4.1 — Plan B Fixed Subset & Gentle Downloader (2026-12-05)
 
 #### Changed

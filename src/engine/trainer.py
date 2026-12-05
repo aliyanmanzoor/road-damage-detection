@@ -146,6 +146,9 @@ def train_detector(
         ckpt = load_checkpoint(resume_path, model, optimizer, scheduler)
         start_epoch = int(ckpt["epoch"]) + 1
 
+    use_amp = bool(cfg.get("use_amp", False)) and str(device).startswith("cuda")
+    scaler = torch.amp.GradScaler("cuda") if use_amp else None
+
     logger = CSVLogger(log_dir, filename=f"{model_name}_train_log.csv")
     history: list[dict[str, Any]] = []
 
@@ -163,18 +166,26 @@ def train_detector(
             ]
 
             optimizer.zero_grad()
-            if loss_fn is not None:
-                outputs = model(torch.stack(images_t, dim=0))
-                loss, parts = loss_fn(outputs, targets_d)
-            else:
-                loss_dict = model(images_t, targets_d)
-                loss = sum(loss_dict.values())
-                parts = {k: float(v.item()) for k, v in loss_dict.items()}
-                parts["loss_total"] = float(loss.item())
+            with torch.amp.autocast("cuda", enabled=use_amp):
+                if loss_fn is not None:
+                    outputs = model(torch.stack(images_t, dim=0))
+                    loss, parts = loss_fn(outputs, targets_d)
+                else:
+                    loss_dict = model(images_t, targets_d)
+                    loss = sum(loss_dict.values())
+                    parts = {k: float(v.item()) for k, v in loss_dict.items()}
+                    parts["loss_total"] = float(loss.item())
 
-            loss.backward()
-            torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=10.0)
-            optimizer.step()
+            if scaler is not None:
+                scaler.scale(loss).backward()
+                scaler.unscale_(optimizer)
+                torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=10.0)
+                scaler.step(optimizer)
+                scaler.update()
+            else:
+                loss.backward()
+                torch.nn.utils.clip_grad_norm_(model.parameters(), max_norm=10.0)
+                optimizer.step()
 
             for k, v in parts.items():
                 train_totals[k] = train_totals.get(k, 0.0) + v

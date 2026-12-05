@@ -40,6 +40,7 @@ from src.engine.trainer import (
     train_detector,
 )
 from src.models.baseline_cnn import BaselineCNNDetector, BaselineDetectionLoss
+from src.models.faster_rcnn import FasterRCNNDetector
 from src.models.yolov8 import evaluate_yolov8, find_yolo_best_checkpoint, train_yolov8
 from src.utils.seed import seed_everything
 
@@ -62,7 +63,7 @@ def _load_split_dataset(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Train & evaluate detector")
-    parser.add_argument("--model", choices=["baseline", "yolov8"], required=True)
+    parser.add_argument("--model", choices=["baseline", "yolov8", "faster_rcnn"], required=True)
     parser.add_argument("--base-config", default="configs/base.yaml")
     parser.add_argument("--model-config", default=None)
     parser.add_argument("--epochs", type=int, default=None)
@@ -79,6 +80,7 @@ def main() -> None:
     model_cfg_path = args.model_config or {
         "baseline": "configs/baseline_cnn.yaml",
         "yolov8": "configs/yolov8.yaml",
+        "faster_rcnn": "configs/faster_rcnn.yaml",
     }[args.model]
     with open(PROJECT_ROOT / model_cfg_path, encoding="utf-8") as f:
         model_cfg = yaml.safe_load(f)
@@ -167,20 +169,29 @@ def main() -> None:
             f"No training data found at {processed_dir / 'train.json'}. Run scripts/prepare_data.py first."
         )
 
-    # Build Baseline CNN (from scratch, pretrained=False)
-    model = BaselineCNNDetector(
-        num_classes=base_cfg["num_classes"],
-        backbone_channels=model_cfg["backbone_channels"],
-        anchor_ratios=model_cfg["anchor_ratios"],
-        image_size=image_size,
-    )
-    loss_fn = BaselineDetectionLoss(
-        anchors=model.anchors,
-        image_size=image_size,
-        obj_weight=model_cfg["loss_obj_weight"],
-        cls_weight=model_cfg["loss_cls_weight"],
-        box_weight=model_cfg["loss_box_weight"],
-    )
+    # Build detector (Baseline CNN from scratch or Faster R-CNN transfer learning)
+    if args.model == "faster_rcnn":
+        model = FasterRCNNDetector(
+            num_classes=base_cfg["num_classes"],
+            pretrained=True,
+            box_score_thresh=model_cfg.get("score_threshold", 0.05),
+            box_nms_thresh=model_cfg.get("nms_threshold", 0.5),
+        )
+        loss_fn = None
+    else:
+        model = BaselineCNNDetector(
+            num_classes=base_cfg["num_classes"],
+            backbone_channels=model_cfg["backbone_channels"],
+            anchor_ratios=model_cfg["anchor_ratios"],
+            image_size=image_size,
+        )
+        loss_fn = BaselineDetectionLoss(
+            anchors=model.anchors,
+            image_size=image_size,
+            obj_weight=model_cfg["loss_obj_weight"],
+            cls_weight=model_cfg["loss_cls_weight"],
+            box_weight=model_cfg["loss_box_weight"],
+        )
 
     resume_path = None
     if args.resume or model_cfg.get("resume_from"):
