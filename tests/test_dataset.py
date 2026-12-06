@@ -8,8 +8,8 @@ from unittest.mock import MagicMock, patch
 
 import cv2
 import numpy as np
-
 import pytest
+import requests
 
 from src.data.augment import get_train_transforms, get_val_transforms
 from src.data.clean import clean_and_resize_split, letterbox_resize, rescale_boxes
@@ -266,16 +266,44 @@ def test_download_one_file_retries_on_429_and_skips_existing(tmp_path: Path) -> 
     session.get.side_effect = [resp_429, resp_200]
 
     with patch("src.data.download.time.sleep") as mock_sleep:
-        downloaded = _download_one_file(session, "https://example.com/a.jpg", dest)
-        assert downloaded is True
+        status = _download_one_file(session, "https://example.com/a.jpg", dest)
+        assert status == "downloaded"
         assert dest.read_bytes() == b"fakejpgdata"
         assert session.get.call_count == 2
         mock_sleep.assert_called_once()
 
     # Second call should skip without making any GET request
-    downloaded_again = _download_one_file(session, "https://example.com/a.jpg", dest)
-    assert downloaded_again is False
+    status_again = _download_one_file(session, "https://example.com/a.jpg", dest)
+    assert status_again == "skipped"
     assert session.get.call_count == 2
+
+
+def test_download_one_file_retries_on_timeout_and_connection_error(tmp_path: Path) -> None:
+    dest = tmp_path / "India_000001.jpg"
+    resp_200 = MagicMock(status_code=200, content=b"okjpg")
+    session = MagicMock()
+    session.get.side_effect = [
+        requests.exceptions.ReadTimeout("timed out"),
+        requests.exceptions.ConnectionError("reset"),
+        MagicMock(status_code=503, headers={}),
+        resp_200,
+    ]
+
+    with patch("src.data.download.time.sleep") as mock_sleep:
+        status = _download_one_file(session, "https://example.com/b.jpg", dest, max_retries=5)
+        assert status == "downloaded"
+        assert dest.read_bytes() == b"okjpg"
+        assert session.get.call_count == 4
+        assert mock_sleep.call_count == 3
+
+    # When all retries fail, it must return "failed" without raising
+    dest_fail = tmp_path / "India_000002.jpg"
+    session_fail = MagicMock()
+    session_fail.get.side_effect = requests.exceptions.ReadTimeout("still timing out")
+    with patch("src.data.download.time.sleep"):
+        status_fail = _download_one_file(session_fail, "https://example.com/c.jpg", dest_fail, max_retries=2)
+        assert status_fail == "failed"
+        assert not dest_fail.exists()
 
 
 def test_download_rdd2022_mocked_uses_subset(tmp_path: Path) -> None:

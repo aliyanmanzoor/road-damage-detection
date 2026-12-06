@@ -130,28 +130,41 @@ def _download_one_file(
     url: str,
     dest: Path,
     max_retries: int = 5,
-) -> bool:
-    """Download a single file via GET (no HEAD), retrying on HTTP 429 with Retry-After."""
+) -> str:
+    """Download a single file via GET (no HEAD), retrying on timeouts, connection errors, 429, and 5xx.
+
+    Returns:
+        ``"skipped"``, ``"downloaded"``, or ``"failed"`` (never raises on transient errors).
+    """
     if dest.exists():
         # Empty .txt is valid (background); empty .jpg is corrupt
         if dest.suffix == ".txt" or dest.stat().st_size > 0:
-            return False  # skipped
+            return "skipped"
 
     dest.parent.mkdir(parents=True, exist_ok=True)
     for attempt in range(max_retries + 1):
-        resp = session.get(url, timeout=30)
-        if resp.status_code == 200:
-            dest.write_bytes(resp.content)
-            return True
-        if resp.status_code == 429 or resp.status_code >= 500:
+        try:
+            resp = session.get(url, timeout=30)
+            if resp.status_code == 200:
+                dest.write_bytes(resp.content)
+                return "downloaded"
+            if resp.status_code == 429 or resp.status_code >= 500:
+                if attempt == max_retries:
+                    print(f"  [warn] Failed {dest.name}: HTTP {resp.status_code} after {max_retries} retries")
+                    return "failed"
+                retry_after = resp.headers.get("Retry-After")
+                wait_s = float(retry_after) if retry_after and retry_after.isdigit() else (2.0 ** attempt)
+                time.sleep(min(wait_s, 60.0))
+                continue
+            print(f"  [warn] Failed {dest.name}: HTTP {resp.status_code}")
+            return "failed"
+        except (requests.exceptions.Timeout, requests.exceptions.ConnectionError, requests.exceptions.ChunkedEncodingError) as exc:
             if attempt == max_retries:
-                resp.raise_for_status()
-            retry_after = resp.headers.get("Retry-After")
-            wait_s = float(retry_after) if retry_after and retry_after.isdigit() else (2.0 ** attempt)
-            time.sleep(min(wait_s, 60.0))
-            continue
-        resp.raise_for_status()
-    return False
+                print(f"  [warn] Failed {dest.name}: {type(exc).__name__} after {max_retries} retries")
+                return "failed"
+            wait_s = min(2.0 ** attempt, 60.0)
+            time.sleep(wait_s)
+    return "failed"
 
 
 def download_rdd2022(
@@ -219,22 +232,41 @@ def download_rdd2022(
     done = 0
     downloaded = 0
     skipped = 0
+    failed_jobs: list[tuple[str, Path]] = []
 
     with ThreadPoolExecutor(max_workers=max_workers) as ex:
-        futs = [ex.submit(_download_one_file, session, url, dest) for url, dest in jobs]
-        for fut in as_completed(futs):
-            was_dl = fut.result()
+        fut_to_job = {ex.submit(_download_one_file, session, url, dest): (url, dest) for url, dest in jobs}
+        for fut in as_completed(fut_to_job):
+            status = fut.result()
             done += 1
-            if was_dl:
+            if status == "downloaded":
                 downloaded += 1
-            else:
+            elif status == "skipped":
                 skipped += 1
+            else:
+                failed_jobs.append(fut_to_job[fut])
             if done % 500 == 0 or done == total_jobs:
                 print(
                     f"  [progress] {done:,}/{total_jobs:,} files "
-                    f"(downloaded={downloaded:,}, skipped={skipped:,})",
+                    f"(downloaded={downloaded:,}, skipped={skipped:,}, failed={len(failed_jobs):,})",
                     flush=True,
                 )
+
+    if failed_jobs:
+        print(f"\n[warn] {len(failed_jobs)} file(s) failed after retries:")
+        for url, dest in failed_jobs:
+            print(f"  - {dest} ({url})")
+        print(f"Retrying {len(failed_jobs)} failed file(s) once...")
+        still_failed: list[tuple[str, Path]] = []
+        for url, dest in failed_jobs:
+            if _download_one_file(session, url, dest) == "failed":
+                still_failed.append((url, dest))
+        if still_failed:
+            print(f"[warn] {len(still_failed)} file(s) still failed after final retry:")
+            for url, dest in still_failed:
+                print(f"  - {dest}")
+        else:
+            print("All failed files succeeded on final retry.")
 
     print(f"\nRDD2022 ready at {raw_dir}")
     return raw_dir

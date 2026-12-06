@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Stage 5.1 — Download Timeout & Error Resilience Fix (2026-12-06)
+
+#### Fixed
+- Updated `_download_one_file()` and `download_rdd2022()` in `src/data/download.py` to retry up to 5 times with exponential backoff on `Timeout` (`ReadTimeout`, `ConnectTimeout`), `ConnectionError`, `ChunkedEncodingError`, `HTTP 429`, and `HTTP 5xx`
+- Instead of crashing on persistent failures, failed files are skipped, listed at the end, and retried once
+- Added `test_download_one_file_retries_on_timeout_and_connection_error` in `tests/test_dataset.py`
+
 ### Stage 5 — Faster R-CNN Transfer Learning (2026-12-05)
 
 #### Added
