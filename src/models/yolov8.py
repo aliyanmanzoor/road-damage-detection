@@ -7,11 +7,13 @@ converts raw YOLO predictions into the exact dictionary format required by
 
 from __future__ import annotations
 
+import gc
 import json
 import time
 from pathlib import Path
 from typing import Any
 
+import torch
 from ultralytics import YOLO
 
 from src.data.dataset_voc import CLASS_TO_IDX
@@ -144,6 +146,7 @@ def evaluate_yolov8(
     image_size: int = 640,
     device: str = "cpu",
     fps_images: int = 100,
+    batch_size: int = 16,
 ) -> DetectionMetrics:
     """Evaluate a trained YOLOv8 model using our unified ``evaluator.py``."""
     with open(split_json, encoding="utf-8") as f:
@@ -162,17 +165,25 @@ def evaluate_yolov8(
         for a in anns
     ]
 
-    # Run inference in batches of 16
-    raw_results = model.predict(
-        source=img_paths,
-        imgsz=image_size,
-        conf=conf_threshold,
-        iou=nms_threshold,
-        device=device,
-        verbose=False,
-        stream=False,
-    )
-    predictions = yolo_results_to_evaluator_format(raw_results, img_ids)
+    # Run inference in chunks of batch_size (default 16) to avoid GPU OOM
+    predictions: list[dict[str, Any]] = []
+    for start_idx in range(0, len(img_paths), batch_size):
+        chunk_paths = img_paths[start_idx : start_idx + batch_size]
+        chunk_ids = img_ids[start_idx : start_idx + batch_size]
+        chunk_results = model.predict(
+            source=chunk_paths,
+            imgsz=image_size,
+            conf=conf_threshold,
+            iou=nms_threshold,
+            device=device,
+            verbose=False,
+            stream=False,
+        )
+        predictions.extend(yolo_results_to_evaluator_format(chunk_results, chunk_ids))
+        del chunk_results
+        gc.collect()
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
 
     metrics = evaluate_predictions(
         predictions=predictions,

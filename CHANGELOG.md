@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Stage 5.2 — Chunked YOLOv8 Evaluation (CUDA OOM Fix) (2026-12-12)
+
+#### Fixed
+- Updated `evaluate_yolov8()` in `src/models/yolov8.py` to run `model.predict()` in chunks of `16` images instead of all test images at once, freeing results and calling `gc.collect()` / `torch.cuda.empty_cache()` between chunks
+- Added `del images_t, preds` and `torch.cuda.empty_cache()` per batch in `evaluate_detector()` (`src/engine/trainer.py`)
+- Added mocked chunking unit test `test_evaluate_yolov8_predicts_in_chunks_of_16` in `tests/test_yolov8.py`
+
 ### Stage 5.1 — Download Timeout & Error Resilience Fix (2026-12-06)
 
 #### Fixed

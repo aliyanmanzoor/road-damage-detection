@@ -301,6 +301,9 @@ def evaluate_detector(
                 "boxes": tgt["boxes"].cpu().numpy().tolist(),
                 "labels": tgt["labels"].cpu().numpy().tolist(),
             })
+        del images_t, preds
+        if str(device).startswith("cuda") and torch.cuda.is_available():
+            torch.cuda.empty_cache()
 
     metrics = evaluate_predictions(
         predictions=predictions,
