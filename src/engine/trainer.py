@@ -263,11 +263,18 @@ def evaluate_detector(
     batch_size: int = 16,
     device: str = "cpu",
     conf_threshold: float = 0.25,
+    eval_conf_threshold: float = 0.001,
     nms_threshold: float = 0.45,
+    max_detections: int = 300,
     class_names: list[str] | None = None,
     fps_images: int = 100,
 ) -> DetectionMetrics:
-    """Run inference on ``dataset`` and score using unified ``evaluator.py``."""
+    """Run inference on ``dataset`` and score using unified ``evaluator.py``.
+
+    Generates predictions at ``eval_conf_threshold`` (default 0.001, up to
+    ``max_detections`` = 300) for mAP calculation, while computing per-class
+    Precision/Recall/F1 at ``conf_threshold`` (default 0.25).
+    """
     model.to(device)
     model.eval()
 
@@ -285,8 +292,9 @@ def evaluate_detector(
         images_t = [img.to(device) for img in images]
         preds = model.predict(
             images_t,
-            conf_threshold=conf_threshold,
+            conf_threshold=eval_conf_threshold,
             nms_threshold=nms_threshold,
+            max_detections=max_detections,
         )
         for pred, tgt in zip(preds, targets):
             img_id = tgt["image_id"]
@@ -309,6 +317,7 @@ def evaluate_detector(
         predictions=predictions,
         ground_truths=ground_truths,
         class_names=class_names,
+        pr_conf_threshold=conf_threshold,
     )
 
     if len(dataset) > 0:

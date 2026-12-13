@@ -94,8 +94,14 @@ def evaluate_predictions(
     ground_truths: list[dict[str, Any]],
     iou_thresholds: list[float] | None = None,
     class_names: list[str] | None = None,
+    pr_conf_threshold: float = 0.25,
 ) -> DetectionMetrics:
-    """Evaluate object detection predictions against ground truth."""
+    """Evaluate object detection predictions against ground truth.
+
+    mAP (mAP@0.5 and mAP@0.5:0.95) is computed across **all** supplied
+    predictions (typically generated with a low threshold such as 0.001),
+    while per-class Precision, Recall, and F1 are computed at
+    ``pr_conf_threshold`` (default 0.25)."""
     if class_names is None:
         class_names = ["D00", "D10", "D20", "D40"]
 
@@ -209,7 +215,10 @@ def evaluate_predictions(
             pred_labels = pred.get("labels", [])
             pred_scores = pred.get("scores", [])
 
-            cls_mask = [i for i, l in enumerate(pred_labels) if l == cls_idx]
+            cls_mask = [
+                i for i, (l, s) in enumerate(zip(pred_labels, pred_scores))
+                if l == cls_idx and s >= pr_conf_threshold
+            ]
             if not cls_mask:
                 continue
 

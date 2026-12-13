@@ -24,6 +24,8 @@ loss_box_weight: 5.0
 
 # Inference / NMS
 conf_threshold: 0.25
+eval_conf_threshold: 0.001
+max_detections: 300
 nms_threshold: 0.45
 
 # Checkpoint

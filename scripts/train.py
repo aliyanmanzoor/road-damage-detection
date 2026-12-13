@@ -143,7 +143,9 @@ def main() -> None:
                 split_json=target_json,
                 class_names=base_cfg["class_names"],
                 conf_threshold=model_cfg.get("conf_threshold", 0.25),
+                eval_conf_threshold=model_cfg.get("eval_conf_threshold", 0.001),
                 nms_threshold=model_cfg.get("nms_threshold", 0.45),
+                max_detections=model_cfg.get("max_detections", 300),
                 image_size=image_size,
                 device=device,
             )
@@ -174,8 +176,9 @@ def main() -> None:
         model = FasterRCNNDetector(
             num_classes=base_cfg["num_classes"],
             pretrained=True,
-            box_score_thresh=model_cfg.get("score_threshold", 0.05),
+            box_score_thresh=model_cfg.get("eval_conf_threshold", 0.001),
             box_nms_thresh=model_cfg.get("nms_threshold", 0.5),
+            box_detections_per_img=model_cfg.get("max_detections", 300),
         )
         loss_fn = None
     else:
@@ -246,7 +249,9 @@ def main() -> None:
             batch_size=model_cfg["batch_size"],
             device=device,
             conf_threshold=model_cfg.get("conf_threshold", 0.25),
+            eval_conf_threshold=model_cfg.get("eval_conf_threshold", 0.001),
             nms_threshold=model_cfg.get("nms_threshold", 0.45),
+            max_detections=model_cfg.get("max_detections", 300),
             class_names=base_cfg["class_names"],
         )
         print(m)

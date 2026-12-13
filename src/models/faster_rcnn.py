@@ -22,8 +22,9 @@ from torchvision.models.detection.faster_rcnn import FastRCNNPredictor
 def build_faster_rcnn(
     num_classes: int = 4,
     pretrained: bool = True,
-    box_score_thresh: float = 0.05,
+    box_score_thresh: float = 0.001,
     box_nms_thresh: float = 0.5,
+    box_detections_per_img: int = 300,
 ) -> nn.Module:
     """Build Faster R-CNN ResNet50-FPN-v2 with replaced classification head."""
     if pretrained:
@@ -31,6 +32,7 @@ def build_faster_rcnn(
             weights=FasterRCNN_ResNet50_FPN_V2_Weights.DEFAULT,
             box_score_thresh=box_score_thresh,
             box_nms_thresh=box_nms_thresh,
+            box_detections_per_img=box_detections_per_img,
         )
     else:
         model = fasterrcnn_resnet50_fpn_v2(
@@ -38,6 +40,7 @@ def build_faster_rcnn(
             weights_backbone=None,
             box_score_thresh=box_score_thresh,
             box_nms_thresh=box_nms_thresh,
+            box_detections_per_img=box_detections_per_img,
         )
 
     in_features = model.roi_heads.box_predictor.cls_score.in_features
@@ -72,8 +75,9 @@ class FasterRCNNDetector(nn.Module):
         self,
         num_classes: int = 4,
         pretrained: bool = True,
-        box_score_thresh: float = 0.05,
+        box_score_thresh: float = 0.001,
         box_nms_thresh: float = 0.5,
+        box_detections_per_img: int = 300,
     ) -> None:
         super().__init__()
         self.model = build_faster_rcnn(
@@ -81,6 +85,7 @@ class FasterRCNNDetector(nn.Module):
             pretrained=pretrained,
             box_score_thresh=box_score_thresh,
             box_nms_thresh=box_nms_thresh,
+            box_detections_per_img=box_detections_per_img,
         )
 
     def forward(
@@ -96,6 +101,7 @@ class FasterRCNNDetector(nn.Module):
         images: list[torch.Tensor],
         conf_threshold: float = 0.25,
         nms_threshold: float = 0.5,
+        max_detections: int = 300,
     ) -> list[dict[str, torch.Tensor]]:
         """Run inference and filter detections by ``conf_threshold``."""
         was_training = self.training
@@ -108,8 +114,8 @@ class FasterRCNNDetector(nn.Module):
         for out in outputs:
             keep = out["scores"] >= conf_threshold
             filtered.append({
-                "boxes": out["boxes"][keep],
-                "labels": out["labels"][keep],
-                "scores": out["scores"][keep],
+                "boxes": out["boxes"][keep][:max_detections],
+                "labels": out["labels"][keep][:max_detections],
+                "scores": out["scores"][keep][:max_detections],
             })
         return filtered

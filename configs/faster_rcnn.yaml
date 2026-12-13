@@ -19,7 +19,9 @@ warmup_epochs: 1
 
 # NMS / inference
 nms_threshold: 0.5
-score_threshold: 0.05
+score_threshold: 0.001
+eval_conf_threshold: 0.001
+max_detections: 300
 conf_threshold: 0.25
 
 # Checkpoint

@@ -219,6 +219,21 @@ supporting evidence.
   `evaluator.py` conversion; Colab GPU run pending via
   `notebooks/04_train_faster_rcnn.ipynb`.
 
+### 5.2  Separate evaluation thresholds: `0.001` for mAP vs `0.25` for P/R/F1
+
+- **Decision:** Generate predictions with `eval_conf_threshold=0.001` and
+  `max_detections=300` for all three models (`baseline`: NMS `0.45`;
+  `yolov8`: NMS `0.45`; `faster_rcnn`: NMS `0.50`) when computing `mAP@0.5`
+  and `mAP@0.5:0.95`, while computing per-class Precision, Recall, and F1 at
+  a common `pr_conf_threshold=0.25` inside `evaluator.py`.
+- **Why:** Previously all three models cut predictions at `conf=0.25` before
+  `evaluate_predictions()`, truncating the precision-recall tail (`0.001..0.25`)
+  and artificially lowering YOLOv8s `mAP@0.5` (`0.513` vs Ultralytics `0.655`).
+- **Rejected:** Computing mAP at `conf=0.25` (non-standard COCO/YOLO practice).
+- **Evidence:** `test_low_confidence_predictions_raise_map_without_changing_prf1`
+  in `tests/test_evaluator.py` confirms `score=0.05` true detections raise
+  `mAP@0.5` without changing `P/R/F1` at `0.25`.
+
 ---
 
 # Project facts (for the report, slides and viva)

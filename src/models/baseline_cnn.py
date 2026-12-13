@@ -125,7 +125,7 @@ class BaselineCNNDetector(nn.Module):
         images: torch.Tensor | list[torch.Tensor],
         conf_threshold: float = 0.25,
         nms_threshold: float = 0.45,
-        max_detections: int = 100,
+        max_detections: int = 300,
     ) -> list[dict[str, torch.Tensor]]:
         """Decode grid output into pixel boxes and apply per-class NMS.
 
@@ -160,7 +160,7 @@ def decode_grid_predictions(
     image_size: int = 640,
     conf_threshold: float = 0.25,
     nms_threshold: float = 0.45,
-    max_detections: int = 100,
+    max_detections: int = 300,
 ) -> list[dict[str, torch.Tensor]]:
     """Decode [B, A, S, S, 5 + C] grid outputs into NMS-filtered boxes."""
     b, a, s, _, _ = preds.shape

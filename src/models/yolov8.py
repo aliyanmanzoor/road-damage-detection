@@ -142,13 +142,20 @@ def evaluate_yolov8(
     split_json: str | Path,
     class_names: list[str] | None = None,
     conf_threshold: float = 0.25,
+    eval_conf_threshold: float = 0.001,
     nms_threshold: float = 0.45,
+    max_detections: int = 300,
     image_size: int = 640,
     device: str = "cpu",
     fps_images: int = 100,
     batch_size: int = 16,
 ) -> DetectionMetrics:
-    """Evaluate a trained YOLOv8 model using our unified ``evaluator.py``."""
+    """Evaluate a trained YOLOv8 model using our unified ``evaluator.py``.
+
+    Uses ``eval_conf_threshold`` (default 0.001) and ``max_detections`` (300)
+    so mAP integrates over the full precision-recall curve, while computing
+    per-class P/R/F1 at ``conf_threshold`` (default 0.25).
+    """
     with open(split_json, encoding="utf-8") as f:
         anns = json.load(f)
 
@@ -173,8 +180,9 @@ def evaluate_yolov8(
         chunk_results = model.predict(
             source=chunk_paths,
             imgsz=image_size,
-            conf=conf_threshold,
+            conf=eval_conf_threshold,
             iou=nms_threshold,
+            max_det=max_detections,
             device=device,
             verbose=False,
             stream=False,
@@ -189,6 +197,7 @@ def evaluate_yolov8(
         predictions=predictions,
         ground_truths=ground_truths,
         class_names=class_names,
+        pr_conf_threshold=conf_threshold,
     )
 
     # Benchmark inference FPS on single-image calls

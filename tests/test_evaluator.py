@@ -134,3 +134,42 @@ def test_duplicate_and_wrong_class_predictions_lower_score() -> None:
     wrong_metrics = evaluate_predictions(wrong_preds, gts)
     assert wrong_metrics.mAP_50 == 0.0
     assert wrong_metrics.mAP_50_95 == 0.0
+
+
+def test_low_confidence_predictions_raise_map_without_changing_prf1() -> None:
+    """Low-confidence true detections (<0.25) raise mAP but do not change P/R/F1."""
+    gts = [
+        {
+            "image_id": "img_1",
+            "boxes": [[10.0, 10.0, 60.0, 60.0], [100.0, 100.0, 160.0, 160.0]],
+            "labels": [1, 1],
+        }
+    ]
+    preds_high_only = [
+        {
+            "image_id": "img_1",
+            "boxes": [[10.0, 10.0, 60.0, 60.0]],
+            "labels": [1],
+            "scores": [0.90],
+        }
+    ]
+    preds_with_low = [
+        {
+            "image_id": "img_1",
+            "boxes": [[10.0, 10.0, 60.0, 60.0], [100.0, 100.0, 160.0, 160.0]],
+            "labels": [1, 1],
+            "scores": [0.90, 0.05],
+        }
+    ]
+
+    m_high = evaluate_predictions(preds_high_only, gts, pr_conf_threshold=0.25)
+    m_low = evaluate_predictions(preds_with_low, gts, pr_conf_threshold=0.25)
+
+    # P/R/F1 at 0.25 must be identical (the 0.05 box is below 0.25)
+    assert m_low.per_class["D00"] == m_high.per_class["D00"]
+    assert m_low.per_class["D00"]["tp"] == 1
+    assert m_low.per_class["D00"]["fn"] == 1
+    assert m_low.per_class["D00"]["recall"] == 0.5
+
+    # mAP@0.5 must be higher when the 0.05 true detection is kept
+    assert m_low.mAP_50 > m_high.mAP_50

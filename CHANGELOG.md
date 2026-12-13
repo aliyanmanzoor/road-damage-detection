@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Stage 5.3 — Separate mAP (`0.001`) vs. P/R/F1 (`0.25`) Evaluation Thresholds (2026-12-13)
+
+#### Fixed
+- Updated `evaluate_predictions()` in `src/engine/evaluator.py` to compute mAP over all supplied predictions (`eval_conf_threshold=0.001`, `max_detections=300`) while filtering per-class Precision/Recall/F1 at `pr_conf_threshold=0.25`
+- Updated `configs/{baseline_cnn,yolov8,faster_rcnn}.yaml`, `src/models/{baseline_cnn,yolov8,faster_rcnn}.py`, `src/engine/trainer.py`, and `scripts/train.py` to generate evaluation predictions at `conf=0.001`, `max_detections=300` (NMS `0.45` for Baseline/YOLOv8, `0.50` for Faster R-CNN)
+- Added `test_low_confidence_predictions_raise_map_without_changing_prf1` in `tests/test_evaluator.py` and recorded exact thresholds in `docs/DECISIONS_AND_FACTS.md`
+
 ### Stage 5.2 — Chunked YOLOv8 Evaluation (CUDA OOM Fix) (2026-12-12)
 
 #### Fixed
