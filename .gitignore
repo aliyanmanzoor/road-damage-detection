@@ -5,6 +5,8 @@
 *.pth
 *.onnx
 weights/
+!app/weights/
+!app/weights/yolov8s_best.pt
 
 # Python
 __pycache__/

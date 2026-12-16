@@ -254,6 +254,25 @@ supporting evidence.
   `predict.py` folder inference, `failure_gallery.py` error counting/grid, and
   `check_labels.py` GT grid rendering.
 
+## Stage 7A — Streamlit Demo App
+
+### 7.1  Modular Streamlit demo (`app/`) with in-memory CPU inference
+
+- **Decision:** Built the demo in `app/` (`app.py`, `inference.py`, `ui.py`,
+  `app/requirements.txt`, `.streamlit/config.toml`), added a `.gitignore`
+  exception for `app/weights/yolov8s_best.pt`, capped uploads at `1280` px,
+  and used `@st.cache_resource` for CPU-only `YOLOv8s` inference without
+  saving user photos to disk.
+- **Why:** Keeps UI layout, model loading, and CSS cleanly separated; allows
+  deployment on Streamlit Community Cloud with `app/requirements.txt` and a
+  single committed `22 MB` weights file while keeping all other checkpoints
+  gitignored.
+- **Rejected:** Loading all 3 models in the web app (heavy memory footprint on
+  free CPU hosting) or saving uploaded user images to disk.
+- **Evidence:** `tests/test_app.py` verifies `cap_image_size`, mocked
+  `run_inference`, `annotate_image`, `summarize_detections`, `encode_png_bytes`,
+  and headless `AppTest` rendering with missing weights (`0` exceptions).
+
 ---
 
 # Project facts (for the report, slides and viva)

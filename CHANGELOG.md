@@ -4,6 +4,14 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Stage 7A — Streamlit Demo App (2026-12-16)
+
+#### Added
+- `app/app.py`, `app/inference.py`, `app/ui.py`, `app/requirements.txt`, `.streamlit/config.toml`: Clean Streamlit demo with Detect, Model results, and About tabs, sidebar thresholds/class filters, in-memory PNG/CSV downloads, and missing-weights instruction card
+- `.gitignore`: Added exception `!app/weights/` and `!app/weights/yolov8s_best.pt`
+- `app/assets/samples/README.md`: Instructions for adding sample road photos
+- `tests/test_app.py`: Unit tests for app helpers and headless `AppTest` smoke test
+
 ### Stage 6 — Comparison, Own-Photo Testing & Failure Gallery (2026-12-16)
 
 #### Added & Fixed
