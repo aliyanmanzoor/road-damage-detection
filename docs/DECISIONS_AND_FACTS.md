@@ -234,6 +234,26 @@ supporting evidence.
   in `tests/test_evaluator.py` confirms `score=0.05` true detections raise
   `mAP@0.5` without changing `P/R/F1` at `0.25`.
 
+## Stage 6 — Evaluation, Comparison, Own-Photo Testing & Failure Gallery
+
+### 6.1  Auto-load latest checkpoint in `--eval-only` & Stage 6 tooling
+
+- **Decision:** Fixed `scripts/train.py --eval-only` to automatically load
+  the latest checkpoint when `--resume` is omitted (raising `FileNotFoundError`
+  if none exists), and added `scripts/compare_models.py`, `scripts/predict.py`,
+  `scripts/failure_gallery.py`, `scripts/check_labels.py`, and
+  `notebooks/05_comparison.ipynb`.
+- **Why:** Previously `--eval-only` without `--resume` silently evaluated an
+  untrained random-weight model; the new scripts standardize comparison tables,
+  failure analysis, label spot-checking on `India`, and inference on Pakistani
+  road photos.
+- **Rejected:** Silent fallback to random weights or writing separate
+  comparison metrics outside `evaluator.py`.
+- **Evidence:** `tests/test_stage6.py` verifies `--eval-only` auto-load and
+  error-on-missing, `compare_models.py` CSV/markdown/plot generation,
+  `predict.py` folder inference, `failure_gallery.py` error counting/grid, and
+  `check_labels.py` GT grid rendering.
+
 ---
 
 # Project facts (for the report, slides and viva)

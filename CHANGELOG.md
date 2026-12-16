@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Stage 6 — Comparison, Own-Photo Testing & Failure Gallery (2026-12-16)
+
+#### Added & Fixed
+- Fixed `scripts/train.py --eval-only` to automatically load the latest checkpoint (and raise `FileNotFoundError` if none exists) instead of silently scoring an untrained model
+- Added `scripts/compare_models.py` to generate `results/metrics/comparison.{csv,md}` and comparison charts in `results/plots/`
+- Added `scripts/predict.py` to run inference on unlabeled road-photo folders and save annotated images + `predictions.csv`
+- Added `scripts/failure_gallery.py` to rank and plot worst missed-GT / false-positive images side-by-side
+- Added `scripts/check_labels.py` to render ground-truth label check grids (default `India` / `test_unseen`)
+- Added `notebooks/05_comparison.ipynb` and Stage 6 unit tests in `tests/test_stage6.py`
+
 ### Stage 5.3 — Separate mAP (`0.001`) vs. P/R/F1 (`0.25`) Evaluation Thresholds (2026-12-13)
 
 #### Fixed

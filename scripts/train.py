@@ -233,7 +233,15 @@ def main() -> None:
             resume_path=resume_path,
             log_dir=PROJECT_ROOT / "results" / "metrics",
         )
-    elif resume_path is not None:
+    elif args.eval_only:
+        if resume_path is None:
+            resume_path = find_latest_checkpoint(
+                PROJECT_ROOT / model_cfg["checkpoint_dir"], model_cfg["model_name"]
+            )
+        if resume_path is None:
+            raise FileNotFoundError(
+                f"No checkpoint found in {PROJECT_ROOT / model_cfg['checkpoint_dir']} for --eval-only."
+            )
         load_checkpoint(resume_path, model)
 
     # Unified Evaluation (test + unseen India)
