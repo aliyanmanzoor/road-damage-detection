@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Stage 7A.1 — Streamlit UI Redesign (2026-12-18)
+
+#### Changed
+- Updated `.streamlit/config.toml` with warm off-white palette (`#FAF8F5`), ink text (`#1B2430`), teal accent (`#0F766E`), and `client.toolbarMode = "minimal"`
+- Redesigned `app/ui.py` and `app/app.py`: increased top padding (`3.75rem`) so the header is never clipped, centered `1100px` layout, right-aligned `YOLOv8s · CPU` tag, clean dropzone card + teal `Browse files` button, grouped sidebar labels (`Detection`, `Display`, `Model`) with helper text, styled `Model results` comparison table (bold best per column), and updated `About` tab
+- Updated `tests/test_app.py` to mock missing weights cleanly even when `app/weights/yolov8s_best.pt` is present locally
+
 ### Stage 7A — Streamlit Demo App (2026-12-16)
 
 #### Added

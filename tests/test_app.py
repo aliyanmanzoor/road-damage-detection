@@ -82,7 +82,10 @@ def test_run_inference_annotate_summarize_and_png() -> None:
     assert png_bytes[:8] == b"\x89PNG\r\n\x1a\n"
 
 
-def test_streamlit_app_smoke_missing_weights() -> None:
+def test_streamlit_app_smoke_missing_weights(monkeypatch) -> None:
+    import app.inference as inf_module
+
+    monkeypatch.setattr(inf_module, "load_yolo_model", lambda *_args, **_kwargs: None)
     app_path = Path(__file__).resolve().parent.parent / "app" / "app.py"
     at = AppTest.from_file(app_path, default_timeout=30)
     at.run()

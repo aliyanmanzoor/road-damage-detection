@@ -6,8 +6,7 @@ import sys
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-if str(PROJECT_ROOT) not in sys.path:
-    sys.path.insert(0, str(PROJECT_ROOT))
+sys.path.insert(0, str(PROJECT_ROOT))
 
 import cv2
 import pandas as pd
@@ -47,6 +46,32 @@ def _list_sample_images() -> list[Path]:
     return sorted(p for p in SAMPLES_DIR.iterdir() if p.suffix.lower() in SAMPLE_EXTS)
 
 
+def _style_comparison_table(df: pd.DataFrame):
+    """Bold the best value in each numeric metric column with a light teal tint."""
+    lower_is_better: set[str] = set()
+    numeric_cols = [
+        c for c in df.columns
+        if c not in ("model", "split") and pd.api.types.is_numeric_dtype(df[c])
+    ]
+
+    def _highlight_best(col: pd.Series) -> list[str]:
+        if col.name not in numeric_cols or col.dropna().empty:
+            return [""] * len(col)
+        target = col.min() if col.name in lower_is_better else col.max()
+        return [
+            "font-weight: 700; background-color: #E6F4F1; color: #0F514C;"
+            if pd.notna(v) and v == target
+            else ""
+            for v in col
+        ]
+
+    styler = df.style.apply(_highlight_best, axis=0)
+    fmt = {c: "{:.4f}" for c in numeric_cols}
+    if "FPS" in fmt:
+        fmt["FPS"] = "{:.1f}"
+    return styler.format(fmt, na_rep="-")
+
+
 def _process_and_display_image(
     name: str,
     raw_bytes: bytes,
@@ -73,9 +98,9 @@ def _process_and_display_image(
     annotated_bgr = annotate_image(bgr_capped, detections, show_labels=show_labels)
     summary = summarize_detections(detections)
 
-    col_orig, col_pred = st.columns(2)
+    col_orig, col_pred = st.columns(2, gap="medium")
     with col_orig:
-        st.caption(f"Original — {name} ({bgr_capped.shape[1]}x{bgr_capped.shape[0]})")
+        st.caption(f"Original — {name} ({bgr_capped.shape[1]}×{bgr_capped.shape[0]})")
         st.image(cv2.cvtColor(bgr_capped, cv2.COLOR_BGR2RGB), use_container_width=True)
     with col_pred:
         st.caption(f"Detected — {summary['total']} region(s)")
@@ -88,23 +113,25 @@ def _process_and_display_image(
     else:
         st.dataframe(summary["df"], use_container_width=True, hide_index=True)
 
-    dl_col1, dl_col2, _ = st.columns([1, 1, 3])
+    _, dl_col1, dl_col2 = st.columns([3, 1, 1])
     stem = Path(name).stem
     with dl_col1:
         st.download_button(
-            label="Download annotated PNG",
+            label="Download PNG",
             data=encode_png_bytes(annotated_bgr),
             file_name=f"{stem}_detected.png",
             mime="image/png",
             key=f"{key_prefix}_png",
+            use_container_width=True,
         )
     with dl_col2:
         st.download_button(
-            label="Download detections CSV",
+            label="Download CSV",
             data=summary["df"].to_csv(index=False).encode("utf-8"),
             file_name=f"{stem}_detections.csv",
             mime="text/csv",
             key=f"{key_prefix}_csv",
+            use_container_width=True,
         )
 
 
@@ -119,13 +146,23 @@ def main() -> None:
 
     # ── Sidebar controls ─────────────────────────────────────────────────────
     with st.sidebar:
-        st.subheader("Detection Settings")
+        st.markdown('<div class="sidebar-group-label">Detection</div>', unsafe_allow_html=True)
         conf_thresh = st.slider(
             "Confidence threshold", min_value=0.05, max_value=0.95, value=0.25, step=0.05
+        )
+        st.markdown(
+            '<div class="sidebar-helper">Minimum score required to show a box.</div>',
+            unsafe_allow_html=True,
         )
         nms_thresh = st.slider(
             "NMS IoU threshold", min_value=0.10, max_value=0.90, value=0.45, step=0.05
         )
+        st.markdown(
+            '<div class="sidebar-helper">Lower values merge overlapping boxes more strictly.</div>',
+            unsafe_allow_html=True,
+        )
+
+        st.markdown('<div class="sidebar-group-label">Display</div>', unsafe_allow_html=True)
         selected_classes = st.multiselect(
             "Visible damage classes",
             options=ALL_CLASS_CODES,
@@ -134,11 +171,10 @@ def main() -> None:
         )
         show_labels = st.toggle("Show box labels", value=True)
 
-        st.divider()
-        st.caption("Model Configuration")
+        st.markdown('<div class="sidebar-group-label">Model</div>', unsafe_allow_html=True)
         st.markdown(
-            f"- **Model:** `{MODEL_NAME}`\n"
-            f"- **Input size:** `{MODEL_IMAGE_SIZE} × {MODEL_IMAGE_SIZE}`\n"
+            f"- **Detector:** `{MODEL_NAME}`\n"
+            f"- **Image size:** `{MODEL_IMAGE_SIZE} × {MODEL_IMAGE_SIZE}`\n"
             f"- **Device:** `CPU`"
         )
 
@@ -153,10 +189,20 @@ def main() -> None:
         if model is None:
             render_missing_weights_card(DEFAULT_WEIGHTS_PATH)
         else:
+            st.markdown(
+                """
+                <div class="dropzone-intro">
+                    <div class="dropzone-title">Drag and drop road photos here</div>
+                    <p class="dropzone-hint">JPG or PNG &middot; processed in memory, never saved to disk</p>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
             uploaded_files = st.file_uploader(
-                "Upload road photos (JPG or PNG)",
+                "Drag and drop road photos here (JPG or PNG)",
                 type=["jpg", "jpeg", "png"],
                 accept_multiple_files=True,
+                label_visibility="collapsed",
             )
 
             sample_files = _list_sample_images()
@@ -198,18 +244,18 @@ def main() -> None:
                     show_labels=show_labels,
                     key_prefix=f"sample_{selected_sample.name}",
                 )
-            else:
-                st.caption(
-                    "Upload one or more road photos above"
-                    + (" or select a sample image." if sample_files else ".")
-                )
 
     # ── Tab 2: Model results ─────────────────────────────────────────────────
     with tab_results:
         if RESULTS_METRICS_CSV.exists():
             st.subheader("Unified Evaluation Comparison (test vs. India)")
             df_comp = pd.read_csv(RESULTS_METRICS_CSV)
-            st.dataframe(df_comp, use_container_width=True, hide_index=True)
+            st.dataframe(_style_comparison_table(df_comp), use_container_width=True, hide_index=True)
+            st.caption(
+                "How to read this: mAP@0.5 and mAP@0.5:0.95 measure overall box accuracy across all confidence "
+                "thresholds (higher is better). Per-class Precision, Recall, and F1 are measured at conf = 0.25. "
+                "The India split tests generalization to unseen roads."
+            )
         else:
             st.info(
                 "No comparison table found at `results/metrics/comparison.csv`. "
@@ -230,7 +276,7 @@ def main() -> None:
         if existing_charts:
             st.subheader("Evaluation Charts")
             for idx in range(0, len(existing_charts), 2):
-                cols = st.columns(2)
+                cols = st.columns(2, gap="medium")
                 for col, (cpath, caption) in zip(cols, existing_charts[idx : idx + 2]):
                     with col:
                         st.image(str(cpath), caption=caption, use_container_width=True)
@@ -265,7 +311,7 @@ def main() -> None:
             """
             <div class="limit-card">
                 <strong>Honest Limitations</strong>
-                <ul style="margin:0.4rem 0 0 1.1rem;">
+                <ul style="margin:8px 0 0 18px;">
                     <li>Trained on 6 countries from RDD2022; generalization to unseen India roads scored poorly.</li>
                     <li>Not formally evaluated with ground-truth boxes on Pakistani roads.</li>
                     <li>Czech, Norway, and United States subsets contain zero pothole (D40) labels in the dataset export.</li>
@@ -281,8 +327,7 @@ def main() -> None:
             "- **Dataset:** RDD2022 — Arya et al., *RDD2022: A multi-national image dataset for automatic road damage detection* "
             "([arXiv:2209.08538](https://arxiv.org/abs/2209.08538)), CC BY-SA 4.0.\n"
             "- **Framework:** Ultralytics YOLOv8, PyTorch & Torchvision.\n"
-            "- **Institution & Course:** National University of Technology (NUTECH), Islamabad — CS-380 Artificial Neural Network and Deep Learning "
-            "(Lecturer: Qasim Safeer).\n"
+            "- **Course:** CS-380 Artificial Neural Network and Deep Learning, NUTECH Islamabad (Lecturer: Qasim Safeer).\n"
             "- **Team:** Muhammad Aliyan Manzoor, Muhammad Mobeen Mansoor, Abdul Hanan Saqlain, Muhammad Shoaib."
         )
 
