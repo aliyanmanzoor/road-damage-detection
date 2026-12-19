@@ -4,6 +4,18 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Final polish and verification (2026-12-19)
+
+**Added**
+- `app/weights/yolov8s_best.pt` so the demo runs straight from a clone
+- `pytest` in `requirements.txt` so the test command works on a fresh install
+
+**Changed**
+- `README.md` rewritten: results for all three models, limitations, challenges and a checkpoints link on Google Drive
+
+**Verified**
+- Fresh clone on a clean Python 3.11 environment: 29 tests pass and the weights file is present
+
 ### Stage 7A.1 — Streamlit UI Redesign (2026-12-18)
 
 #### Changed
