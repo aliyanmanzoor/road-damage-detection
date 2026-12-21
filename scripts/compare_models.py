@@ -123,6 +123,7 @@ def _plot_map(df: pd.DataFrame, out_path: Path) -> None:
         ax.legend()
 
     plt.tight_layout()
+    out_path.parent.mkdir(parents=True, exist_ok=True)
     plt.savefig(out_path, dpi=150, bbox_inches="tight")
     plt.close(fig)
 
@@ -147,6 +148,7 @@ def _plot_per_class_recall(df: pd.DataFrame, out_path: Path) -> None:
     ax.set_title("Per-Class Recall by Model (test split)")
     ax.legend()
     plt.tight_layout()
+    out_path.parent.mkdir(parents=True, exist_ok=True)
     plt.savefig(out_path, dpi=150, bbox_inches="tight")
     plt.close(fig)
 
@@ -163,6 +165,7 @@ def _plot_fps(df: pd.DataFrame, out_path: Path) -> None:
     ax.set_ylabel("Frames per second (FPS)")
     ax.set_title("Inference Speed Comparison")
     plt.tight_layout()
+    out_path.parent.mkdir(parents=True, exist_ok=True)
     plt.savefig(out_path, dpi=150, bbox_inches="tight")
     plt.close(fig)
 
@@ -195,6 +198,7 @@ def _plot_training_curves(metrics_dir: Path, out_path: Path) -> None:
     ax.legend()
     ax.grid(True, alpha=0.3)
     plt.tight_layout()
+    out_path.parent.mkdir(parents=True, exist_ok=True)
     plt.savefig(out_path, dpi=150, bbox_inches="tight")
     plt.close(fig)
 

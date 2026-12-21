@@ -4,6 +4,12 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Isolate Tests from `results/` (2026-12-21)
+
+**Fixed**
+- Updated `test_eval_only_auto_loads_latest_checkpoint_and_errors_if_missing` in `tests/test_stage6.py` to monkeypatch `scripts.train.PROJECT_ROOT` to `tmp_path` so running `pytest` never overwrites `results/metrics/baseline_cnn_metrics.csv`
+- Added session-level guard fixture in `tests/conftest.py` that fails the suite if any tracked file under `results/` is modified during test execution
+
 ### Final polish and verification (2026-12-19)
 
 **Added**

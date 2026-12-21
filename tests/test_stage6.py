@@ -23,6 +23,10 @@ from src.models.baseline_cnn import BaselineCNNDetector
 
 
 def test_eval_only_auto_loads_latest_checkpoint_and_errors_if_missing(tmp_path: Path, monkeypatch) -> None:
+    import scripts.train as train_module
+
+    monkeypatch.setattr(train_module, "PROJECT_ROOT", tmp_path)
+
     ckpt_dir = tmp_path / "ckpts"
     processed_dir = tmp_path / "processed"
     processed_dir.mkdir(parents=True)
@@ -45,17 +49,17 @@ def test_eval_only_auto_loads_latest_checkpoint_and_errors_if_missing(tmp_path: 
 
     base_cfg = tmp_path / "base.yaml"
     base_cfg.write_text(
-        f'seed: 42\nimage_size: 640\nclass_names: ["D00", "D10", "D20", "D40"]\n'
-        f'num_classes: 4\nprocessed_dir: "{processed_dir.as_posix()}"\n',
+        'seed: 42\nimage_size: 640\nclass_names: ["D00", "D10", "D20", "D40"]\n'
+        'num_classes: 4\nprocessed_dir: "processed"\n',
         encoding="utf-8",
     )
     model_cfg = tmp_path / "baseline.yaml"
     model_cfg.write_text(
-        f'model_name: "baseline_cnn"\nbackbone_channels: [32, 64, 128, 256, 512]\n'
-        f'anchor_ratios: [0.5, 1.0, 2.0]\nepochs: 1\nbatch_size: 1\n'
-        f'loss_obj_weight: 1.0\nloss_cls_weight: 1.0\nloss_box_weight: 5.0\n'
-        f'conf_threshold: 0.25\neval_conf_threshold: 0.001\nmax_detections: 300\n'
-        f'nms_threshold: 0.45\ncheckpoint_dir: "{ckpt_dir.as_posix()}"\n',
+        'model_name: "baseline_cnn"\nbackbone_channels: [32, 64, 128, 256, 512]\n'
+        'anchor_ratios: [0.5, 1.0, 2.0]\nepochs: 1\nbatch_size: 1\n'
+        'loss_obj_weight: 1.0\nloss_cls_weight: 1.0\nloss_box_weight: 5.0\n'
+        'conf_threshold: 0.25\neval_conf_threshold: 0.001\nmax_detections: 300\n'
+        'nms_threshold: 0.45\ncheckpoint_dir: "ckpts"\n',
         encoding="utf-8",
     )
 
@@ -63,7 +67,7 @@ def test_eval_only_auto_loads_latest_checkpoint_and_errors_if_missing(tmp_path: 
     monkeypatch.setattr(
         sys,
         "argv",
-        ["train.py", "--model", "baseline", "--eval-only", "--base-config", str(base_cfg), "--model-config", str(model_cfg), "--device", "cpu"],
+        ["train.py", "--model", "baseline", "--eval-only", "--base-config", "base.yaml", "--model-config", "baseline.yaml", "--device", "cpu"],
     )
     with pytest.raises(FileNotFoundError, match="No checkpoint found"):
         train_main()
@@ -78,6 +82,8 @@ def test_eval_only_auto_loads_latest_checkpoint_and_errors_if_missing(tmp_path: 
         mock_eval.return_value = DetectionMetrics(mAP_50=0.1, mAP_50_95=0.05, per_class={}, inference_fps=1.0)
         train_main()
         mock_eval.assert_called_once()
+
+    assert (tmp_path / "results" / "metrics" / "baseline_cnn_metrics.csv").exists()
 
 
 def test_compare_models_skips_missing_and_writes_outputs(tmp_path: Path) -> None:
