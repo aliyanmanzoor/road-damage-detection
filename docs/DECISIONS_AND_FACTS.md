@@ -1,353 +1,186 @@
-# Design Decisions Log
+# Decisions and Facts
 
-Each entry records a decision, its rationale, the rejected alternatives, and
-supporting evidence.
+Single source of truth for the report, slides and viva. Every number comes from the score files in `results/metrics/` or from logged runs. Items marked (verify) still need a check against the RDD2022 paper.
 
----
-
-## Stage 1 — Scaffolding & Data Pipeline
-
-### 1.1  Hold-out country = India (updated from United_States)
-
-- **Decision:** Hold out the entire `India` subset (`7,706` images) as the
-  "unseen roads" generalization test set.
-- **Why:** `United_States` has `0` `D40` (pothole) labels, so it cannot test
-  pothole detection at all. `India` has `1,372` potholes (`5,016` total boxes)
-  and road conditions closest to Pakistani roads, making it the most
-  meaningful unseen-roads test for our demo. (Note: `India` has only `68`
-  `D10` transverse-crack boxes, so `D10` metrics on `India` will be noisy.)
-- **Rejected:** `United_States` (`0` potholes), `China` (mixes two very
-  different camera setups: aerial drone and motorbike), `Czech` (`0` potholes
-  and only `1,548` 4-class boxes).
-- **Evidence:** Per-country class counts from `dronefreak/RDD2022`
-  (`metadata.jsonl` across all `38,385` images): `India` has `D00=1,555`,
-  `D10=68`, `D20=2,021`, `D40=1,372` (`5,016` total), whereas `United_States`,
-  `Czech`, and `Norway` all have `D40=0`.
-
-### 1.2  Image size = 640 × 640 with letterbox padding
-
-- **Decision:** Resize all images to 640×640, using letterbox padding to
-  preserve aspect ratio.
-- **Why:** 640 is the native input size for YOLOv8-s, and using a consistent
-  size across all three models removes image resolution as a variable in the
-  comparison.  Letterbox padding avoids distorting box shapes.
-- **Rejected:** 416 (too small for fine cracks), 1280 (Colab GPU memory
-  constraints with batch size > 2).
-- **Evidence:** Ultralytics benchmarks show YOLOv8-s at 640 achieves 44.9 mAP
-  on COCO with 128.4 FPS on A100; going to 1280 doubles memory for ~1–2 mAP
-  gain.
-
-### 1.3  Augmentation library = Albumentations
-
-- **Decision:** Use Albumentations for all bbox-aware augmentation (baseline
-  and Faster R-CNN).  YOLO uses Ultralytics' built-in augmentations.
-- **Why:** Albumentations natively supports Pascal VOC bbox transforms, is
-  composable, and is widely used in detection pipelines.
-- **Rejected:** torchvision transforms v2 — bbox support was added recently and
-  is less battle-tested; imgaug — maintenance has stalled.
-- **Evidence:** Albumentations docs benchmark: 2–5× faster than torchvision
-  transforms on common pipelines (Buslaev et al., 2020,
-  doi:10.3390/info11020125).
-
-### 1.4  Split strategy = per-country proportional, 80/10/10, seed 42
-
-- **Decision:** Within each non-US country, randomly split images 80/10/10
-  into train/val/test so every country contributes proportionally to each
-  split.
-- **Why:** A naive global shuffle could over-represent Japan (largest set) in
-  validation while leaving Norway with no val images.  Per-country splitting
-  guarantees each road style appears in every split.
-- **Rejected:** Fully stratified by class label — impractical because one image
-  can contain multiple classes; per-country proportional splitting
-  approximates class balance well enough.
-- **Evidence:** Japan has ~10,500 images vs Norway's ~2,500; without
-  proportional splits, random chance could leave Norway with < 50 val images
-  (< 2%), insufficient for reliable per-class metrics.
-
-### 1.5  Unified evaluator for all models
-
-- **Decision:** A single `src/engine/evaluator.py` scores all three models
-  with the same IoU matching and mAP calculation — no framework built-in
-  metrics are used for the final comparison.
-- **Why:** Ultralytics, torchvision, and our baseline each compute metrics
-  slightly differently (IoU matching order, score thresholding, interpolation).
-  Using one evaluator ensures an apples-to-apples comparison.
-- **Rejected:** Using each framework's own mAP — different tie-breaking and
-  interpolation methods can swing mAP by 1–3 points between COCO-eval,
-  Ultralytics val, and manual computation.
-- **Evidence:** Padilla et al. (2021, Electronics 10(3):279) show that mAP
-  varies by up to 2.8 points across six popular evaluation implementations
-  on the same predictions.
-
-### 1.6  Dataset source = Hugging Face (`dronefreak/RDD2022`, pinned revision)
-
-- **Decision:** Load RDD2022 from Hugging Face (`dronefreak/RDD2022`,
-  license **CC BY-SA 4.0**, pinned to commit
-  `d2be3c74e2bb74c43bb11322411a6d70619b888e`), ignore its pre-made
-  train/valid/test splits, flatten all labeled images per country, and
-  re-split using our own seed `42` and `United_States` hold-out. Original
-  dataset credit: Arya et al. (`arXiv:2209.08538`).
-- **Why:** The official per-country S3 links return `Access Denied`, and
-  FigShare (`ndownloader/files/38030910`) is gated by an AWS WAF challenge
-  (`202`, `x-amzn-waf-action: challenge`). Hugging Face allows programmatic
-  resumable downloads and per-country filtering (`--countries`) via
-  `huggingface_hub`, so local testing on a laptop avoids pulling all 10.32 GB.
-  Because the official RDD2022 test labels are not public, our `test` split is
-  our own 10% hold-out from the labeled training countries.
-- **Rejected:** Manual browser download from FigShare or using the HF repo's
-  built-in random 70/15/15 split (which mixes `United_States` into training).
-- **Evidence:** HF API inspection confirmed exact 1:1 image counts with the
-  official RDD2022 training release (`38,385` images across all 7 subsets),
-  and visual inspection of 3 sample images (`docs/sample_checks/`) verified
-  `0=D00, 1=D10, 2=D20, 3=D40` box coordinates. Note: A random split can
-  score a little too well, because neighbouring road photos look alike. The
-  unseen-country test (United_States) is the honest check.
-
-## Stage 2 — Exploratory Data Analysis
-
-### 2.1  Auto-detect available countries in `01_data_exploration.ipynb`
-
-- **Decision:** The EDA notebook (`notebooks/01_data_exploration.ipynb`)
-  auto-detects whichever countries exist in `data/raw/` and saves all
-  tables (`results/metrics/eda_*.csv`) and charts
-  (`results/plots/eda_*.png`) dynamically.
-- **Why:** Allows the exact same notebook to run locally on `Czech` +
-  `United_States` (laptop with 18 GB free) and on all 7 subsets on Google
-  Colab without code edits.
-- **Rejected:** Hardcoding all 7 country names, which crashes on partial
-  local downloads.
-- **Evidence:** Executed end-to-end on local `Czech` + `United_States`
-  (`7,634` images, `12,427` boxes) producing 5 CSVs and 4 PNGs.
-
-## Stage 3 — Baseline CNN Detector
-
-### 3.1  From-scratch 5-block single-shot grid detector
-
-- **Decision:** Build `BaselineCNNDetector` (`src/models/baseline_cnn.py`)
-  from scratch using 5 convolutional downsampling blocks (`[32, 64, 128, 256,
-  512]` channels, `640 -> 20x20` grid) and a single-shot anchor head (`3`
-  anchors with aspect ratios `[0.5, 1.0, 2.0]`, predicting `(tx, ty, tw, th,
-  obj, cls[4])`), trained with Kaiming initialization (no pretrained weights).
-- **Why:** Provides a genuine from-scratch floor score without region
-  proposals or transfer learning, while sharing the exact same `RoadDamageDataset`,
-  Albumentations pipeline, and `evaluator.py` scorer as the transfer-learning
-  models.
-- **Rejected:** Image-level classifier or pretrained ResNet backbone (would not
-  be a from-scratch detector).
-- **Evidence:** Local 20-image (`54` boxes) overfit test on CPU dropped
-  `avg_loss` monotonically from `21.3259` (Epoch 1) to `2.8296` (Epoch 15),
-  with `evaluator.py` scoring `D00 recall=25.81%`, `D10 recall=28.57%`,
-  `mAP@0.5=0.0020`, `mAP@0.5:0.95=0.0004` (low precision due to only `75`
-  CPU gradient steps leaving ~100 boxes/image above `0.25`). Side-by-side
-  GT vs. predicted checks saved in `docs/sample_checks/overfit_check_*.jpg`.
-
-### 3.2  Evaluator `compute_ap` sentinel fix & positive/negative objectness balance
-
-- **Decision:** Fixed `compute_ap()` in `src/engine/evaluator.py` so `mpre`
-  starts with `0.0` (not `1.0`) at `mrec = 0.0`, and updated
-  `BaselineDetectionLoss` in `src/models/baseline_cnn.py` to compute separate
-  positive and negative objectness means with hard-negative mining (`top-k`).
-- **Why:** Pre-stage-4 verification caught two real bugs: (1) initializing
-  `mpre[0] = 1.0` caused `compute_ap` to return `1/101` (`0.0099`) per active
-  class even when TP=0 (`0.0074` across 3/4 classes at every IoU threshold,
-  making `mAP@0.5 == mAP@0.5:0.95`); (2) averaging `loss_obj` over all `1,200`
-  grid cells drowned out ~2.7 positives per image, causing the overfit model
-  to predict 0 boxes.
-- **Rejected:** Leaving `mpre[0] = 1.0` or uniform `obj_weights.mean()`.
-- **Evidence:** All 4 evaluator tests in `tests/test_evaluator.py` pass
-  (shifted boxes ~0.6–0.7 IoU give `mAP@0.5=1.0` and `mAP@0.5:0.95 < 0.7`;
-  all-wrong-class predictions give `0.0`); overfit check went from `0`
-  predicted boxes (`0.0000` recall) to `25.81%` `D00` recall and `28.57%`
-  `D10` recall in 15 CPU epochs.
-
-## Stage 4 — YOLOv8s (Transfer Learning)
-
-### 4.1  YOLOv8s wrapper & unified `evaluator.py` adapter
-
-- **Decision:** Fine-tune Ultralytics `yolov8s.pt` (`30` epochs, `patience=8`,
-  `imgsz=640`, `save_period=1`, seed `42`) via `src/models/yolov8.py` on our
-  own `data/processed/yolo/data.yaml` (`India` held out), and convert
-  Ultralytics `Results` (`0..3` class IDs) to `1..4` via
-  `yolo_results_to_evaluator_format()` so `src/engine/evaluator.py` scores
-  YOLOv8 identically to the Baseline CNN. Both Colab notebooks (`02` and `03`)
-  mount Google Drive and symlink/sync `checkpoints/` and `results/metrics/`.
-- **Why:** Keeps the comparison fair (same 640×640 images, same split, same
-  evaluator) and protects multi-hour Colab GPU runs from session disconnects.
-- **Rejected:** Using Ultralytics' built-in `val()` metrics (different AP
-  interpolation/matching than `evaluator.py`) or training `yolov8m/l` (slower
-  on Colab T4).
-- **Evidence:** `tests/test_yolov8.py` verifies `0..3 -> 1..4` mapping and
-  `evaluator.py` compatibility; 1-epoch CPU smoke test (`Czech` + `United_States`
-  small subset) completed cleanly (`FPS=1.9` on CPU) and wrote
-  `results/metrics/yolov8_metrics.csv`.
-
-### 4.2  Plan B fixed ~15,500-image subset & gentle downloader
-
-- **Decision:** Default Colab training and `prepare_data.py` to a fixed random
-  sample per country (seed `42`): `Japan 4,000`, `India 3,000`, `Norway 2,000`,
-  `United_States 2,000`, `Czech 1,500`, `China_Drone 1,500`,
-  `China_MotorBike 1,500` (`15,500` images / `31,000` files total), keeping
-  `--full` to download all `38,385` images. Use 8 parallel workers with single
-  `GET` requests (no `HEAD`), `Retry-After` backoff on HTTP `429`, skip
-  existing files, and print one summary line every 500 files.
-- **Why:** Hugging Face rate-limits (`HTTP 429`) Colab when requesting ~77,000
-  individual files, and free Colab GPU sessions have limited time.
-- **Rejected:** Requesting all `76,789` files by default or unthrottled
-  `snapshot_download`.
-- **Evidence:** Mocked unit tests in `tests/test_dataset.py` verify
-  deterministic seed-42 per-country caps, `HTTP 429` `Retry-After` retry, and
-  existing-file skipping.
-
-## Stage 5 — Faster R-CNN (Transfer Learning)
-
-### 5.1  Faster R-CNN ResNet-50-FPN-v2 (`10` epochs, SGD, AMP)
-
-- **Decision:** Fine-tune torchvision `fasterrcnn_resnet50_fpn_v2` (COCO
-  pretrained weights, `FastRCNNPredictor` head replaced for `4` damage
-  classes + background = `5`) via `src/models/faster_rcnn.py` and
-  `src/engine/trainer.py` (`10` epochs, `batch_size=8`, SGD `lr=0.005` with
-  momentum `0.9`, `StepLR` `step_size=4`, `gamma=0.1`, mixed precision
-  `use_amp=True`, seed `42`, per-epoch checkpoints + resume).
-- **Why:** Two-stage detector with FPN provides a strong accuracy-vs-speed
-  comparison against single-stage `YOLOv8s` and from-scratch `BaselineCNN` on
-  the exact same `15,500`-image Plan B split (`India` held out) and unified
-  `evaluator.py`.
-- **Rejected:** `30` epochs (unnecessarily slow on Colab T4 for a pretrained
-  two-stage detector) or `fasterrcnn_mobilenet_v3_large_fpn` (weaker accuracy).
-- **Evidence:** `tests/test_faster_rcnn.py` (`weights=None`, tiny `128×128`
-  inputs) verifies train loss computation, head output classes (`1..4`), and
-  `evaluator.py` conversion; Colab GPU run pending via
-  `notebooks/04_train_faster_rcnn.ipynb`.
-
-### 5.2  Separate evaluation thresholds: `0.001` for mAP vs `0.25` for P/R/F1
-
-- **Decision:** Generate predictions with `eval_conf_threshold=0.001` and
-  `max_detections=300` for all three models (`baseline`: NMS `0.45`;
-  `yolov8`: NMS `0.45`; `faster_rcnn`: NMS `0.50`) when computing `mAP@0.5`
-  and `mAP@0.5:0.95`, while computing per-class Precision, Recall, and F1 at
-  a common `pr_conf_threshold=0.25` inside `evaluator.py`.
-- **Why:** Previously all three models cut predictions at `conf=0.25` before
-  `evaluate_predictions()`, truncating the precision-recall tail (`0.001..0.25`)
-  and artificially lowering YOLOv8s `mAP@0.5` (`0.513` vs Ultralytics `0.655`).
-- **Rejected:** Computing mAP at `conf=0.25` (non-standard COCO/YOLO practice).
-- **Evidence:** `test_low_confidence_predictions_raise_map_without_changing_prf1`
-  in `tests/test_evaluator.py` confirms `score=0.05` true detections raise
-  `mAP@0.5` without changing `P/R/F1` at `0.25`.
-
-## Stage 6 — Evaluation, Comparison, Own-Photo Testing & Failure Gallery
-
-### 6.1  Auto-load latest checkpoint in `--eval-only` & Stage 6 tooling
-
-- **Decision:** Fixed `scripts/train.py --eval-only` to automatically load
-  the latest checkpoint when `--resume` is omitted (raising `FileNotFoundError`
-  if none exists), and added `scripts/compare_models.py`, `scripts/predict.py`,
-  `scripts/failure_gallery.py`, `scripts/check_labels.py`, and
-  `notebooks/05_comparison.ipynb`.
-- **Why:** Previously `--eval-only` without `--resume` silently evaluated an
-  untrained random-weight model; the new scripts standardize comparison tables,
-  failure analysis, label spot-checking on `India`, and inference on Pakistani
-  road photos.
-- **Rejected:** Silent fallback to random weights or writing separate
-  comparison metrics outside `evaluator.py`.
-- **Evidence:** `tests/test_stage6.py` verifies `--eval-only` auto-load and
-  error-on-missing, `compare_models.py` CSV/markdown/plot generation,
-  `predict.py` folder inference, `failure_gallery.py` error counting/grid, and
-  `check_labels.py` GT grid rendering.
-
-## Stage 7A — Streamlit Demo App
-
-### 7.1  Modular Streamlit demo (`app/`) with in-memory CPU inference
-
-- **Decision:** Built the demo in `app/` (`app.py`, `inference.py`, `ui.py`,
-  `app/requirements.txt`, `.streamlit/config.toml`), added a `.gitignore`
-  exception for `app/weights/yolov8s_best.pt`, capped uploads at `1280` px,
-  and used `@st.cache_resource` for CPU-only `YOLOv8s` inference without
-  saving user photos to disk.
-- **Why:** Keeps UI layout, model loading, and CSS cleanly separated; allows
-  deployment on Streamlit Community Cloud with `app/requirements.txt` and a
-  single committed `22 MB` weights file while keeping all other checkpoints
-  gitignored.
-- **Rejected:** Loading all 3 models in the web app (heavy memory footprint on
-  free CPU hosting) or saving uploaded user images to disk.
-- **Evidence:** `tests/test_app.py` verifies `cap_image_size`, mocked
-  `run_inference`, `annotate_image`, `summarize_detections`, `encode_png_bytes`,
-  and headless `AppTest` rendering with missing weights (`0` exceptions).
+Course: CS-380 Artificial Neural Network and Deep Learning, NUTECH Islamabad. Project: Road Damage and Pothole Detection System. Lecturer: Qasim Safeer. Group of 4. Proposal submitted 11-10-2026. Final submission (code and report, Submission 2 + 3) due Dec 26, 2026, 11:59 PM.
 
 ---
 
-# Project facts (for the report, slides and viva)
+## 1. Data
 
-Course: CS-380 Artificial Neural Network and Deep Learning, NUTECH Islamabad. Project: Road Damage and Pothole Detection System. Lecturer: Qasim Safeer. Group of 4. Proposal submitted 11-10-2026. Code submission (Submission 02) due Dec 19, 2026, 11:59 PM.
-Items marked (verify) must be checked against the RDD2022 paper before the final report.
-
-## 1. Dataset facts
+### 1.1 Dataset facts
 - RDD2022 (Arya et al., arXiv:2209.08538): 47,420 images from six countries (Japan, India, Czech Republic, Norway, United States, China), with more than 55,000 labeled damage instances.
-- Only 38,385 images have public labels. About 9,035 official test images have no public labels, so they cannot be used for scoring. (The proposal's "about 47,000 images" includes these.)
-- Labeled images per country: Japan 10,506; India 7,706; Norway 8,161; United_States 4,805; Czech 2,829; China_Drone 2,401; China_MotorBike 1,977 (sum 38,385). China is two separate camera setups: drone (aerial, 512x512) and motorbike (verify).
-- The Hugging Face copy has 59,167 boxes over four classes: 0=D00 longitudinal crack, 1=D10 transverse crack, 2=D20 alligator crack, 3=D40 pothole. Class "other" (D50) was already removed in that copy.
-- Labels are in YOLO text format. Every image has a matching `.txt` label file (empty when there is no damage / background). A missing `.txt` file raises `FileNotFoundError` so incomplete downloads are never silently treated as background.
-- Background images (checked on downloaded countries): `Czech` `1,817` of `2,829` (`64.23%`, `1,012` with boxes); `United_States` `24` of `4,805` (`0.50%`, `4,781` with boxes — the earlier `261` / ~5% figure was wrong due to `239` missing `.txt` files from an interrupted download).
-- Per-country 4-class box counts in `dronefreak/RDD2022` (from the 13 `metadata.jsonl` files):
+- Only 38,385 images have public labels. About 9,035 official test images have no public labels and cannot be used for scoring. The proposal's "about 47,000 images" includes them.
+- Labeled images per source: Japan 10,506; India 7,706; Norway 8,161; United States 4,805; Czech 2,829; China (drone) 2,401; China (motorbike) 1,977 (sum 38,385). China is two separate camera setups: aerial drone (512 x 512) and motorbike (verify).
+- The Hugging Face copy has 59,167 boxes in four classes: 0 = D00 longitudinal crack, 1 = D10 transverse crack, 2 = D20 alligator crack, 3 = D40 pothole. The class "other" (D50) was already removed in that copy. The paper's totals for Czech (about 1,745) and United States (about 11,014) include D50 boxes (197 and 135), leaving 1,548 and 10,879.
+- The camera type differs by source: the United States images are street-level imagery (they carry a Google watermark), China (drone) is aerial, and the others come from dashboard or motorbike cameras.
 
-| Country | Images | D00 (0) | D10 (1) | D20 (2) | D40 (3) | Total Boxes |
+**Four-class boxes per source, full dataset (from the 13 `metadata.jsonl` files):**
+
+| Source | Images | D00 | D10 | D20 | D40 | Total |
 |---|---:|---:|---:|---:|---:|---:|
-| `Japan` | 10,506 | 4,049 | 3,979 | 6,198 | 8,284 | 22,510 |
-| `India` | 7,706 | 1,555 | 68 | 2,021 | 1,372 | 5,016 |
-| `China_Drone` | 2,401 | 1,426 | 1,263 | 293 | 772 | 3,754 |
-| `China_MotorBike` | 1,977 | 2,678 | 1,096 | 641 | 277 | 4,692 |
-| `Norway` | 8,161 | 8,570 | 1,730 | 468 | 0 | 10,768 |
-| `Czech` | 2,829 | 988 | 399 | 161 | 0 | 1,548 |
-| `United_States` | 4,805 | 6,750 | 3,295 | 834 | 0 | 10,879 |
+| Japan | 10,506 | 4,049 | 3,979 | 6,198 | 8,284 | 22,510 |
+| India | 7,706 | 1,555 | 68 | 2,021 | 1,372 | 5,016 |
+| China (drone) | 2,401 | 1,426 | 1,263 | 293 | 772 | 3,754 |
+| China (motorbike) | 1,977 | 2,678 | 1,096 | 641 | 277 | 4,692 |
+| Norway | 8,161 | 8,570 | 1,730 | 468 | 0 | 10,768 |
+| Czech | 2,829 | 988 | 399 | 161 | 0 | 1,548 |
+| United States | 4,805 | 6,750 | 3,295 | 834 | 0 | 10,879 |
 | **Total** | **38,385** | **26,016** | **11,830** | **10,616** | **10,705** | **59,167** |
 
-- Potholes (`D40`) exist **only** in `Japan`, `India`, `China_Drone`, and `China_MotorBike`. `Czech`, `Norway`, and `United_States` have zero pothole labels, which may mean potholes there were not labeled (verify in the paper).
-- Note on paper totals: the RDD2022 paper's table reports ~`1,745` boxes for `Czech` and ~`11,014` for `United_States` — those totals include D50 ("other") boxes (`197` in `Czech` and `135` in `United_States`) that the Hugging Face copy removed, leaving the 4-class counts `Czech` `1,548` and `United_States` `10,879`.
+- Potholes (D40) exist only in Japan, India and both China sources. Czech, Norway and United States have none, which may mean potholes there were not labeled (verify).
+- Labels are YOLO text files. Every image has a matching `.txt`, empty when the road is undamaged (background). A missing `.txt` raises an error, so an incomplete download is never treated as background.
+- Background images in the full data: Czech 1,817 of 2,829 (64.2%); United States 24 of 4,805 (0.5%).
 
-## 2. Data source and licensing
-- Credit the original paper: Arya et al., "RDD2022: A multi-national image dataset for automatic road damage detection", arXiv:2209.08538. (See Decisions 1.6 for S3/FigShare blocks, pinned Hugging Face revision, CC BY-SA 4.0 license, and `docs/sample_checks/`.)
+### 1.2 Data source: Hugging Face copy, pinned revision
+- **Decision:** load RDD2022 from Hugging Face (`dronefreak/RDD2022`, licence CC BY-SA 4.0), pinned to commit `d2be3c74e2bb74c43bb11322411a6d70619b888e`. Credit the original paper (Arya et al.).
+- **Why:** the official per-country S3 links returned "Access Denied", and the 12 GB FigShare file sits behind an anti-bot challenge (HTTP 202, `x-amzn-waf-action: challenge`), so scripts cannot download it. Hugging Face allows scripted, resumable, per-country downloads.
+- **Rejected:** manual FigShare download (12.35 GB, not scriptable, and the laptop had about 18 GB free).
+- **Evidence:** per-country image counts match the official training release exactly (38,385 total). Three sample images drawn with their boxes (`docs/sample_checks/`) confirmed the class numbering. The copy is a third-party repackaging of the official data.
 
-## 3. Design decisions and reasons
-- The Hugging Face repo's own split was train 26,869 / valid 5,758 / test 5,758 (ignored in favor of our own split — see Decision 1.4).
-- Hold-out rationale (see Decision 1.1): `United_States` has `0` `D40` (pothole) labels so it cannot test potholes; `India` (`7,706` images, `1,372` potholes) is held out instead and is probably closest to Pakistani roads, though it has only `68` `D10` boxes so `D10` results on `India` will be noisy.
-- Augmentation (Albumentations, bbox-aware): flips, brightness changes, small rotations (YOLOv8 also uses its built-in augmentation).
-- Unified evaluator (`src/engine/evaluator.py`): precision, recall, F1 (per class), mAP@0.5, mAP@0.5:0.95, inference speed (FPS). Tested: perfect predictions give mAP 1.0, empty predictions give 0.
-- Checkpoints are saved every epoch with resume support, and a small-subset mode exists, because free GPU sessions are time-limited.
+### 1.3 Fixed 15,500-image subset
+- **Decision:** a fixed random sample (seed 42): Japan 4,000, India 3,000, Norway 2,000, United States 2,000, Czech 1,500, China (drone) 1,500, China (motorbike) 1,500. That is 15,500 images with 24,296 boxes (D00 10,415, D10 5,273, D20 4,348, D40 4,260). `--full` still downloads everything.
+- **Why:** Hugging Face rate-limited us (HTTP 429) when we requested about 77,000 files one at a time, and free Colab GPU time is limited.
+- **Rejected:** all 38,385 images; an unthrottled bulk download.
+- **Note on reproducibility:** the sample is only reproduced by `prepare_data.py` with its defaults (all 7 sources, seed 42). Using `--countries` picks a different sample (a run with India alone gave 1,940 boxes where the scored run had 1,983).
 
-## 4. Models (plan)
-- Baseline CNN: single-shot grid detector built from scratch, no pretrained weights (the floor score).
-- YOLOv8s: transfer learning from pretrained weights.
-- Faster R-CNN (torchvision, ResNet50-FPN v2): transfer learning from COCO weights.
-- Training on Google Colab or Kaggle GPU, not the laptop (the laptop has about 18 GB free disk).
-- Extra planned tests: our own photos from Rawalpindi/Islamabad, and a gallery of failure cases.
+### 1.4 Own split and the India hold-out
+- **Decision:** ignore the dataset's own split (train 26,869 / valid 5,758 / test 5,758). Hold India out completely as the unseen-roads test. Split the other six sources 80/10/10 per source (seed 42).
+- **Resulting sizes:** train 10,000 images (17,780 boxes), validation 1,250 (2,340), test 1,250 (2,193), India unseen 3,000 (1,983 boxes: D00 600, D10 30, D20 833, D40 520).
+- **Why India:** we first planned to hold out the United States, but it has no pothole labels and could never test potholes. India has all four classes and is probably closest to Pakistani roads (an assumption, not measured). Its weakness: only 30 D10 boxes in our subset, so D10 results on India are noisy.
+- **Rejected:** United States (no potholes); China (two very different camera setups); Czech (no potholes, only 1,548 boxes).
+- **Why split per source:** every source then appears in train, validation and test. A random split can still score a little too well because neighbouring road photos look alike, so the India test is the honest check.
+- **Official test labels are not public**, so our test split is our own 10% hold-out.
 
-## 5. Limitations and honest notes
-- Results use a fixed subset of about `15,500` of the `38,385` labeled images (seed `42`: `Japan 4,000`, `India 3,000`, `Norway 2,000`, `United_States 2,000`, `Czech 1,500`, `China_Drone 1,500`, `China_MotorBike 1,500`) because of Hugging Face `HTTP 429` rate limits and limited Colab GPU time (`--full` remains available).
-- `Czech` is mostly clean roads (`64.23%` background) while `United_States` is almost all damaged roads (`0.50%` background). (See Decision 1.6 on random-split vs. unseen-country check.)
-- Small-subset pipeline runs are only plumbing tests, not results.
-- The Hugging Face copy is a third-party repackaging of the official data.
+### 1.5 Image size and augmentation
+- **Decision:** 640 x 640 for all three models, letterbox padding to keep box shapes. Bbox-aware augmentation with Albumentations (flips, brightness changes, small rotations) for the baseline and Faster R-CNN. YOLOv8s uses Ultralytics' built-in augmentation.
+- **Why:** 640 is YOLOv8's default size, and one size removes resolution as a variable. Fine cracks may lose some detail when images are shrunk.
 
-## 6. Tools and process
-- Planning, review and prompts: Claude. Code writing: Google Antigravity. Version control: Git and GitHub. Tests: pytest (8 passing at the time of writing).
-- Check the course policy on disclosing AI-assisted coding, and state it in the report if required.
+---
 
-## 7. Results
-(To be filled in after training. Append numbers here after each stage.)
+## 2. Models and training
 
-### Stage 2 EDA numbers (observed on local `Czech` + `United_States`; re-run on Colab for all 7 subsets)
-- `Czech`: `2,829` images (`600x600`), `1,012` damaged, `1,817` background (`64.23%`), `1,548` boxes (`D00=988`, `D10=399`, `D20=161`, `D40=0`), `1.53` boxes/damaged image.
-- `United_States`: `4,805` images (`640x640`), `4,781` damaged, `24` background (`0.50%`), `10,879` boxes (`D00=6,750`, `D10=3,295`, `D20=834`, `D40=0`), `2.28` boxes/damaged image.
-- Combined (`Czech` + `United_States`): `7,634` images, `12,427` boxes (`D00=7,738` [62.27%], `D10=3,694` [29.73%], `D20=995` [8.01%], `D40=0` [0.00%]).
-- Key finding: `Czech`, `Norway`, and `United_States` have `0` `D40` (pothole) labels in `dronefreak/RDD2022`; potholes (`10,705` total) exist only in `Japan`, `India`, `China_Drone`, and `China_MotorBike`. Holding out `India` (`1,372` potholes) ensures `test_unseen` tests pothole detection as well as cracks.
+All three trained on Google Colab T4 GPUs with seed 42, because the development laptop had no GPU. A checkpoint is saved every epoch and training can resume, since free GPU sessions are cut off.
 
-### Stage 3 — Baseline CNN (local CPU verification; full 30-epoch Colab run pending)
-- Local 1-epoch smoke test (`Czech` + `United_States`, `--small-subset`, `200` train / `50` val / `50` test on CPU): `train_loss=8.5416`, `val_loss=3.8872`, `FPS=1.5` (CPU). (Initial `mAP@0.5 = mAP@0.5:0.95 = 0.0074` was caused by the `compute_ap` sentinel bug fixed in Decision 3.2; true TP=0 mAP is `0.0000`.) `test_unseen` (`India`) skipped locally (`0` images downloaded).
-- Local 20-image (`54` boxes) 15-epoch overfit test on CPU (with hard-negative mining): `avg_loss` dropped from `21.3259` (Epoch 1) to `2.8296` (Epoch 15); `evaluator.py` on those 20 images gave `mAP@0.5=0.0020`, `mAP@0.5:0.95=0.0004`, `D00 recall=25.81%`, `D10 recall=28.57%` (with 100 pred boxes/image after 75 CPU steps; see `docs/sample_checks/overfit_check_*.jpg`).
-- Full 30-epoch training on all 6 training countries and `India` `test_unseen` evaluation to be run on Google Colab GPU via `notebooks/02_train_baseline.ipynb`.
+### 2.1 Baseline CNN (floor score)
+- Built from scratch, no pretrained weights: five convolution blocks (32, 64, 128, 256, 512 channels) taking 640 x 640 to a 20 x 20 grid, and a single-shot head with 3 anchors predicting box, objectness and 4 class scores. Loss: objectness (with hard-negative mining), box regression, class.
+- **Training:** 20 epochs, Adam, learning-rate schedule.
+- **Why:** a genuine from-scratch detector shows how much pretrained knowledge helps.
 
-### Stage 4 — YOLOv8s (local CPU smoke test; full 30-epoch Colab run pending)
-- Local 1-epoch smoke test (`Czech` + `United_States`, `--small-subset`, `device=cpu`): `yolov8s.pt` (`11,127,132` params) trained 1 epoch, saved `last.pt` & `best.pt`, and scored via `evaluator.py` on `test` (`50` images): `mAP@0.5=0.0000`, `mAP@0.5:0.95=0.0000`, `FPS=1.9` (CPU). `test_unseen` (`India`) skipped locally (`0` images).
-- Full 30-epoch training (`patience=8`) on the Plan B `15,500`-image subset and `India` `test_unseen` evaluation to be run on Google Colab GPU via `notebooks/03_train_yolov8.ipynb`.
+### 2.2 YOLOv8s (transfer learning)
+- Ultralytics `yolov8s.pt` fine-tuned: 30 epochs, early stopping patience 8, 640 x 640. After a Colab GPU limit it was paused with 16 epochs done and resumed from epoch 17.
+- Ultralytics' own validation numbers at the end (val split, used only as a sanity check): mAP@0.5 0.655, mAP@0.5:0.95 0.373 (D00 0.592, D10 0.590, D20 0.664, D40 0.773). Our scorer is the official result.
+- **Why:** fast single-pass detector, 22 MB, runs on a laptop CPU, so it powers the demo.
 
-### Stage 5 — Faster R-CNN (Colab GPU run pending)
-- Implemented `FasterRCNNDetector` (`fasterrcnn_resnet50_fpn_v2`, 4 classes + background, `10` epochs, SGD, step LR, AMP, per-epoch checkpoints + resume) and `notebooks/04_train_faster_rcnn.ipynb` (Plan B `15,500`-image subset, Drive persistence).
-- No local training/smoke test run on laptop; verified via `tests/test_faster_rcnn.py` (`weights=None`).
+### 2.3 Faster R-CNN (transfer learning)
+- torchvision `fasterrcnn_resnet50_fpn_v2` with COCO weights and a new head for 4 classes plus background: 10 epochs, batch 8, SGD (lr 0.005, momentum 0.9), step learning rate, mixed precision. Resumed from epoch 5 in a later session, so its training log covers only the later run.
+- **Why:** a two-stage detector gives the accuracy-versus-speed comparison against YOLOv8s.
+- **Rejected:** 30 epochs (too slow on a T4).
+
+---
+
+## 3. Evaluation
+
+### 3.1 One shared scorer
+- **Decision:** `src/engine/evaluator.py` scores all three models (IoU matching, mAP@0.5, mAP@0.5:0.95, per-class precision, recall and F1, and speed in images per second). No framework's built-in metrics are used for the comparison.
+- **Why:** frameworks compute average precision slightly differently (matching order, thresholds, interpolation), so one scorer keeps the comparison fair (see Padilla et al., 2021).
+- **Tested:** perfect predictions give mAP 1.0, empty predictions give 0, shifted boxes give a lower mAP@0.5:0.95, duplicates and wrong classes lower the score, and extra low-confidence detections raise mAP without changing P/R/F1.
+
+### 3.2 Thresholds
+- **mAP:** all predictions down to confidence 0.001 (up to 300 per image); NMS 0.45 (baseline and YOLOv8s), 0.50 (Faster R-CNN).
+- **Precision, recall, F1:** a common confidence of 0.25 for all models. These are not directly comparable across models, because their scores are calibrated differently. mAP is the main metric.
+- **Why:** at first all predictions were cut at 0.25 before computing mAP, which understated it (YOLOv8s: 0.513, against 0.625 after the fix). The baseline and YOLOv8s were re-scored with the fix, without retraining.
+
+### 3.3 Two scorer bugs found and fixed
+- `compute_ap` started its curve at 1.0 instead of 0.0, so a model with no correct detections still got a small mAP, and mAP@0.5 equalled mAP@0.5:0.95 exactly.
+- `--eval-only` once silently scored an untrained model (all zeros) when `--resume` was missing. It now loads the latest checkpoint or stops with an error.
+
+---
+
+## 4. Demo and tooling
+- Streamlit app in `app/` (YOLOv8s on CPU, weights in `app/weights/yolov8s_best.pt`). Uploads are processed in memory and never saved; the long side is capped at 1,280 px. Tabs: Detect, Model results (reads `comparison.csv`), About.
+- Scripts: `prepare_data.py`, `train.py`, `compare_models.py`, `predict.py` (own photos), `failure_gallery.py`, `check_labels.py`.
+- 29 unit tests; they pass from a fresh clone on a clean Python 3.11 environment, and the weights file comes with the clone.
+
+---
+
+## 5. Results (final, from `results/metrics/`)
+
+| Model | mAP@0.5 test | mAP@0.5:0.95 test | mAP@0.5 India | mAP@0.5:0.95 India | Images/s (test) |
+|---|---|---|---|---|---|
+| Baseline CNN | 0.0912 | 0.0221 | 0.0087 | 0.0017 | 59.9 |
+| YOLOv8s | 0.6251 | 0.3247 | 0.0416 | 0.0175 | 75.2 |
+| Faster R-CNN | 0.6413 | 0.3244 | 0.0685 | 0.0280 | 6.4 |
+
+Full per-class precision, recall and F1 for all models are in `results/metrics/comparison.md`.
+
+**YOLOv8s per class (precision / recall / F1 at confidence 0.25):**
+
+| Class | Test | India |
+|---|---|---|
+| D00 | 0.64 / 0.57 / 0.60 | 0.28 / 0.06 / 0.10 |
+| D10 | 0.62 / 0.54 / 0.57 | 0.04 / 0.07 / 0.05 |
+| D20 | 0.68 / 0.55 / 0.61 | 0.65 / 0.05 / 0.10 |
+| D40 | 0.66 / 0.72 / 0.69 | 0.22 / 0.01 / 0.02 |
+
+**Findings**
+- The real boxes in the test split are D00 960, D10 516, D20 342, D40 375 (total 2,193), and in India D00 600, D10 30, D20 833, D40 520 (total 1,983). The scorer's counts match the split counts.
+- The pretrained models score about seven times the baseline in mAP@0.5 on the test split.
+- Faster R-CNN is slightly ahead in mAP@0.5; the two tie in mAP@0.5:0.95. YOLOv8s runs about 12 times faster.
+- Potholes are the strongest class on the test split: Faster R-CNN finds 315 of 375 (recall 0.84) and YOLOv8s 271 (recall 0.72).
+- On India, every model scores below 0.07 mAP@0.5. YOLOv8s finds 5 of 520 potholes and Faster R-CNN 55. The baseline's raw pothole recall on India (0.106, 55 of 520) equals Faster R-CNN's, but it comes with 54,132 false alarms against 223, so recall alone is misleading. Both models finding exactly 55 is most likely a coincidence.
+- India label check (6 random photos, `results/plots/india_label_check.png`): boxes sit on the road surface, so no coordinate error. Labels look coarse, and the scenes (dusty roads, construction zones, a car hood in view) differ from the training data. We think this explains much of the gap, but did not prove it.
+- Baseline per class on the test split: recall 0.53 to 0.63 but precision at most 0.02.
+
+**Expectations from the proposal**
+- Pretrained models clearly beat the baseline: yes.
+- YOLOv8 is the fastest: yes, of the three.
+- Potholes may be found less reliably: not on the test split (best class), but almost all missed on India.
+- Results may not carry over between countries: yes, strongly.
+
+**Own Rawalpindi/Islamabad photos:** not done yet (no photos taken).
+
+---
+
+## 6. Problems we faced and how we handled them
+| Problem | Handling |
+|---|---|
+| The first held-out country (United States) has no potholes | Switched the unseen test to India |
+| Download links dead or blocked | Hugging Face copy, pinned revision |
+| HTTP 429 rate limit on about 77,000 files | Fixed subset, gentle downloader with retries |
+| An interrupted download looked complete (239 US label files missing) | Fixed the completeness check; missing label is an error |
+| Identical mAP@0.5 and mAP@0.5:0.95 | Fixed the `compute_ap` bug and added tests |
+| mAP understated by cutting predictions at 0.25 | Low threshold for mAP, re-scored baseline and YOLOv8s |
+| Scoring ran out of GPU memory | Predict in chunks of 16 images |
+| `--eval-only` scored an untrained model | Loads the latest checkpoint or stops |
+| Free GPU limits and disconnections | Per-epoch checkpoints and resume (YOLOv8s from epoch 17, Faster R-CNN from epoch 5) |
+| Download timeouts | Retries on timeouts and connection errors |
+| No GPU and about 18 GB free disk on the laptop | Trained on Colab T4; laptop used for code and small tests |
+
+## 7. Limitations
+- About 40% of the labeled data, one run per model, no hyperparameter tuning, no confidence intervals.
+- Unequal training: 20 epochs (baseline), 30 (YOLOv8s), 10 (Faster R-CNN), so the comparison is not perfectly controlled.
+- Potholes were learned only from Japan and the two China sources; three sources have no pothole labels.
+- Every model is weak on India, and its D10 class has only 30 boxes.
+- Countries differ in camera viewpoint as well as roads.
+- A random split can score a little too well; the India test is the honest check.
+- Images are shrunk to 640 x 640, which can hide fine cracks.
+- No labeled Pakistani data: any local results will be qualitative.
+- Speed comes from one Colab T4 and our evaluator's timing.
+- The demo is a research aid, not a safety or engineering inspection tool.
+
+## 8. Process and AI assistance
+- Planning, review and prompts were assisted by Claude; code was written with Google Antigravity under our review. Training ran on Colab. State this in the report, and check the course policy on AI-assisted work.
+
+## 9. Still open
+- Rawalpindi/Islamabad photo test (photos not taken yet).
+- Demo screenshot (`docs/images/demo.png`).
+- Final report.
+
+## 10. References
+- D. Arya et al., "RDD2022: A multi-national image dataset for automatic road damage detection", arXiv:2209.08538, 2022.
+- J. Redmon et al., "You Only Look Once: Unified, Real-Time Object Detection", CVPR, 2016.
+- S. Ren et al., "Faster R-CNN: Towards Real-Time Object Detection with Region Proposal Networks", NeurIPS, 2015.
+- G. Jocher et al., "Ultralytics YOLOv8", https://github.com/ultralytics/ultralytics
+- A. Buslaev et al., "Albumentations: Fast and Flexible Image Augmentations", Information 11(2):125, 2020.
+- R. Padilla et al., "A Comparative Analysis of Object Detection Metrics with a Companion Open-Source Toolkit", Electronics 10(3):279, 2021.
