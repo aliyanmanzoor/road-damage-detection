@@ -228,7 +228,7 @@ The Colab notebooks `notebooks/02_train_baseline.ipynb`, `03_train_yolov8.ipynb`
 | Muhammad Aliyan Manzoor | F24607065 |
 | Muhammad Mobeen Mansoor | F24607066 |
 | Abdul Hanan Saqlain | F24607095 |
-| Muhammad Shoaib | F24607099 |
+| Muhammad Sohaib | F24607099 |
 
 Supervisor: **Lec. Qasim Safeer**. Department of Computer Science (AI), National University of Technology (NUTECH), Islamabad. Session 2024-2028.
 
