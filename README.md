@@ -232,6 +232,4 @@ The Colab notebooks `notebooks/02_train_baseline.ipynb`, `03_train_yolov8.ipynb`
 
 Supervisor: **Lec. Qasim Safeer**. Department of Computer Science (AI), National University of Technology (NUTECH), Islamabad. Session 2024-2028.
 
-**Development process:** planning and review were assisted by Claude; code was written with Google Antigravity under our review.
-
 **Credits:** RDD2022 (Arya et al., "RDD2022: A multi-national image dataset for automatic road damage detection", arXiv:2209.08538), Ultralytics YOLOv8, PyTorch and torchvision.
